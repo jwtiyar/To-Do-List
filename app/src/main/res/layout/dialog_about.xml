@@ -43,6 +43,15 @@
             android:gravity="center" />
 
         <TextView
+            android:id="@+id/aboutVersion"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:gravity="center" />
+
+        <TextView
             android:id="@+id/aboutAuthor"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

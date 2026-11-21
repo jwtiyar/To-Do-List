@@ -28,9 +28,9 @@
     <string name="task_reminder_prefix">Reminder: %s</string>
     
     <!-- New strings for Material 3 UI -->
-    <string name="search_tasks">Search Tasks or To-Do…</string>
-    <string name="tab_pending">PENDING</string>
-    <string name="tab_completed">COMPLETED</string>
+    <string name="search_tasks">Search tasks</string>
+    <string name="tab_pending">Pending</string>
+    <string name="tab_completed">Completed</string>
     <string name="tab_saved">SAVED</string>
     <string name="tab_archive">ARCHIVE</string>
     <string name="tab_recurring">RECURRING</string>
@@ -73,9 +73,19 @@
     
     <!-- Navigation drawer strings -->
     <string name="nav_all_tasks">All Tasks</string>
-    <string name="nav_saved_tasks">Saved Tasks</string>
+    <string name="nav_saved_tasks">Starred</string>
     <string name="nav_archive">Archive</string>
-    <string name="nav_recurring_tasks">Recurring Tasks</string>
+    <string name="nav_recurring_tasks">Repeating</string>
+    <string name="nav_section_categories">Categories</string>
+    <string name="nav_manage_categories">Manage categories</string>
+    <string name="add_category">Add category</string>
+    <string name="category_name_hint">Category name</string>
+    <string name="category_name_required">Enter a category name</string>
+    <string name="category_color_label">Color</string>
+    <string name="delete_category_confirm">Delete category "%1$s"? Tasks in this category will remain uncategorized.</string>
+    <string name="category_added">Category added</string>
+    <string name="category_deleted">Category deleted</string>
+    <string name="empty_categories">No categories yet</string>
     
     <!-- Theme selection strings -->
     <string name="theme_dialog_title">Choose App Theme</string>
@@ -117,16 +127,16 @@
     <string name="notification_action_complete">Complete</string>
     <string name="notification_action_snooze">Snooze 10m</string>
     <string name="notification_summary_title">Task Reminders</string>
-    <string name="action_save">Save Task</string>
-    <string name="action_unsave">Remove from Saved</string>
+    <string name="action_save">Star</string>
+    <string name="action_unsave">Remove star</string>
     <string name="action_archive">Archive</string>
     <string name="action_unarchive">Unarchive</string>
     <string name="task_actions_title">Task Actions</string>
     <!-- Newly referenced toast/status strings -->
     <string name="task_completed">Task completed: %1$s</string>
     <string name="task_pending">Task marked as pending: %1$s</string>
-    <string name="task_saved">Task saved</string>
-    <string name="task_unsaved">Task removed from saved</string>
+    <string name="task_saved">Task starred</string>
+    <string name="task_unsaved">Star removed</string>
     <string name="task_archived">Task archived</string>
     <string name="task_unarchived">Task unarchived</string>
     <string name="error_generic">An error occurred</string>
@@ -179,18 +189,38 @@
     <string name="discard_changes">Discard</string>
     <string name="empty_tasks_title">No tasks yet</string>
     <string name="empty_tasks_subtitle">Add a task to get started.</string>
+    <string name="empty_completed_title">No completed tasks</string>
+    <string name="empty_completed_subtitle">Tasks you finish will show up here.</string>
+    <string name="empty_starred_title">No starred tasks</string>
+    <string name="empty_starred_subtitle">Star important tasks from their menu to keep them handy.</string>
+    <string name="empty_archive_title">Archive is empty</string>
+    <string name="empty_archive_subtitle">Archived tasks are tucked away here.</string>
+    <string name="empty_recurring_title">No repeating tasks</string>
+    <string name="empty_recurring_subtitle">Turn on Repeat when adding a task to build routines.</string>
+    <string name="empty_category_title">No tasks in this category</string>
+    <string name="empty_category_subtitle">Assign tasks to this category to group them here.</string>
     <string name="notification_settings">Notification settings</string>
     <string name="task_title_preview">Task title</string>
     <string name="task_description_preview">Task description</string>
     <string name="task_due_preview">Due: Jan 01, 12:00</string>
     <string name="nav_header_title">Tasks</string>
-    <string name="nav_header_subtitle">Your lists and settings</string>
+    <string name="nav_header_subtitle">Offline tasks &amp; reminders</string>
     <string name="repeat_preview">Repeat</string>
     <string name="default_recurrence_interval" translatable="false">1</string>
     <string name="search_prompt">Search tasks by title or note</string>
     <string name="search_loading">Searching…</string>
     <string name="search_retry">Search failed. Tap to try again.</string>
     <string name="search_no_results">No tasks match your search</string>
+    <string name="due_date_reminder_label">Due date &amp; reminder</string>
+    <string name="due_chip_today">Today</string>
+    <string name="due_chip_tomorrow">Tomorrow</string>
+    <string name="due_chip_pick">Pick date &amp; time</string>
+    <string name="repeat_toggle_label">Repeat</string>
+    <string name="section_overdue">Overdue</string>
+    <string name="section_today">Today</string>
+    <string name="section_tomorrow">Tomorrow</string>
+    <string name="section_upcoming">Upcoming</string>
+    <string name="section_anytime">Anytime</string>
     <string name="end_recurrence">End recurrence:</string>
     <string name="never">Never (repeat indefinitely)</string>
     <string name="on_date">On date:</string>
@@ -207,6 +237,41 @@
     <string name="delete_task_confirmation">This action cannot be undone. The task will be permanently deleted.</string>
     <string name="delete">Delete</string>
     <string name="task_deleted">Task deleted: %1$s</string>
+    <string name="swipe_complete">Complete</string>
+    <string name="swipe_delete">Delete</string>
+    <string name="action_reopen">Reopen</string>
+
+    <!-- Settings -->
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_reminders">Reminders</string>
+    <string name="settings_section_data">Data &amp; Backup</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_notifications_title">Notification &amp; alarm settings</string>
+    <string name="settings_notifications_subtitle">Manage channels, sound, and exact alarm alerts</string>
+    <string name="settings_export_subtitle">Save an AES-256 encrypted JSON backup</string>
+    <string name="settings_import_subtitle">Restore tasks from an exported backup file</string>
+    <string name="settings_version_format">Version %1$s</string>
+
+    <!-- Notification details -->
+    <string name="notification_priority_line">Priority: %1$s</string>
+    <string name="notification_time_line">Time: %1$s</string>
+
+    <!-- Localized ViewModel messages -->
+    <string name="task_added_toast">Task added</string>
+    <string name="recurring_task_added_toast">Repeating task added</string>
+    <string name="task_imported_count">Imported %d tasks</string>
+    <string name="completed_tasks_cleared">Completed tasks cleared</string>
+    <string name="all_tasks_marked_pending">All tasks marked pending</string>
+    <string name="error_add_task_detail">Failed to add task: %s</string>
+    <string name="error_update_task_detail">Failed to update task: %s</string>
+    <string name="error_delete_task_detail">Failed to delete task: %s</string>
+    <string name="error_restore_task_detail">Failed to restore task: %s</string>
+    <string name="error_undo_completion_detail">Failed to undo completion: %s</string>
+    <string name="error_save_task_detail">Failed to update star status: %s</string>
+    <string name="error_archive_task_detail">Failed to update archive status: %s</string>
+    <string name="error_clear_completed_detail">Failed to clear completed tasks: %s</string>
+    <string name="error_reset_tasks_detail">Failed to reset tasks: %s</string>
 
     <!-- Widget strings -->
     <string name="widget_title">Pending Tasks</string>

@@ -4,6 +4,7 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.paging.PagingData
+import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Task
@@ -57,6 +58,37 @@ class TaskViewModelComprehensiveTest {
         taskLifecycle = mockk(relaxed = true)
         coEvery { taskLifecycle.create(any()) } answers { firstArg<Task>().copy(id = 42) }
         application = mockk(relaxed = true)
+        every { application.getString(any()) } answers {
+            when (firstArg<Int>()) {
+                R.string.task_added_toast -> "Task added"
+                R.string.recurring_task_added_toast -> "Repeating task added"
+                R.string.next_occurrence_created -> "Next occurrence created"
+                R.string.completed_tasks_cleared -> "Completed tasks cleared"
+                R.string.all_tasks_marked_pending -> "All tasks marked pending"
+                R.string.category_added -> "Category added"
+                R.string.category_deleted -> "Category deleted"
+                R.string.unknown -> "Unknown"
+                else -> ""
+            }
+        }
+        every { application.getString(any(), *anyVararg()) } answers {
+            val resId = firstArg<Int>()
+            val args = secondArg<Array<Any?>>()
+            val arg0 = args.firstOrNull()
+            when (resId) {
+                R.string.task_imported_count -> "Imported $arg0 tasks"
+                R.string.error_add_task_detail -> "Failed to add task: $arg0"
+                R.string.error_update_task_detail -> "Failed to update task: $arg0"
+                R.string.error_delete_task_detail -> "Failed to delete task: $arg0"
+                R.string.error_restore_task_detail -> "Failed to restore task: $arg0"
+                R.string.error_undo_completion_detail -> "Failed to undo completion: $arg0"
+                R.string.error_save_task_detail -> "Failed to update star status: $arg0"
+                R.string.error_archive_task_detail -> "Failed to update archive status: $arg0"
+                R.string.error_clear_completed_detail -> "Failed to clear completed tasks: $arg0"
+                R.string.error_reset_tasks_detail -> "Failed to reset tasks: $arg0"
+                else -> ""
+            }
+        }
 
         // Prevent TaskWidgetProvider.updateAllWidgets from touching real Android APIs
         mockkObject(TaskWidgetProvider)
@@ -108,7 +140,7 @@ class TaskViewModelComprehensiveTest {
         advanceUntilIdle()
 
         coVerify { taskLifecycle.create(match { it.title == "New Task" && it.priority == Priority.HIGH }) }
-        assertTrue("Expected ShowToast event", events.any { it is UiEvent.ShowToast && it.message.contains("added successfully") })
+        assertTrue("Expected ShowToast event", events.any { it is UiEvent.ShowToast && it.message == "Task added" })
 
         job.cancel()
     }
@@ -451,5 +483,40 @@ class TaskViewModelComprehensiveTest {
         advanceUntilIdle()
 
         assertNull(viewModel.selectedCategoryId.value)
+    }
+
+    @Test
+    fun `createCategory inserts category and emits localized toast`() = runTest {
+        val events = mutableListOf<UiEvent>()
+        val job = collectEvents(events, UnconfinedTestDispatcher(testScheduler))
+        coEvery { repository.insertCategory(any()) } returns 9L
+
+        val id = viewModel.createCategory("Errands", 0xFF2B59C3.toInt())
+        advanceUntilIdle()
+
+        assertEquals(9L, id)
+        coVerify { repository.insertCategory(match { it.name == "Errands" && it.color == 0xFF2B59C3.toInt() }) }
+        assertTrue(events.any { it is UiEvent.ShowToast && it.message == "Category added" })
+
+        job.cancel()
+    }
+
+    @Test
+    fun `deleteCategory deletes category and emits localized toast`() = runTest {
+        val category = io.github.jwtiyar.simplertask.data.local.entity.Category(
+            id = 3,
+            name = "Errands",
+            color = 0xFF2B59C3.toInt()
+        )
+        val events = mutableListOf<UiEvent>()
+        val job = collectEvents(events, UnconfinedTestDispatcher(testScheduler))
+
+        viewModel.deleteCategory(category)
+        advanceUntilIdle()
+
+        coVerify { repository.deleteCategory(category) }
+        assertTrue(events.any { it is UiEvent.ShowToast && it.message == "Category deleted" })
+
+        job.cancel()
     }
 }

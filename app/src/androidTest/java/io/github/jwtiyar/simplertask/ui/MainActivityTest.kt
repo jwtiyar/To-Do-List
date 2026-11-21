@@ -4,6 +4,7 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
+import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.action.ViewActions.typeText
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.matches
@@ -59,7 +60,6 @@ class MainActivityTest {
     @Test
     fun dialog_priorityChipsExist() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.chipLow))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
         onView(ViewMatchers.withId(R.id.chipMedium))
@@ -71,7 +71,6 @@ class MainActivityTest {
     @Test
     fun dialog_categorySpinnerExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.spinnerCategory))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -79,7 +78,6 @@ class MainActivityTest {
     @Test
     fun dialog_reminderSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.switchReminder))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -87,14 +85,13 @@ class MainActivityTest {
     @Test
     fun dialog_recurringSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.switchRecurring))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
 
     @Test
     fun search_emptyQueryShowsPrompt() {
-        onView(ViewMatchers.withId(R.id.searchBar)).perform(click())
+        onView(ViewMatchers.withId(R.id.action_search)).perform(click())
         onView(ViewMatchers.withId(R.id.searchStatus))
             .check(matches(ViewMatchers.isDisplayed()))
             .check(matches(ViewMatchers.withText(R.string.search_prompt)))
@@ -125,9 +122,8 @@ class MainActivityTest {
     @Test
     fun recurrenceDraftSurvivesRotation() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
-        onView(ViewMatchers.withId(R.id.switchRecurring)).perform(click())
-        onView(ViewMatchers.withId(R.id.editRecurrenceInterval)).perform(replaceText("3"))
+        onView(ViewMatchers.withId(R.id.switchRecurring)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval)).perform(scrollTo(), replaceText("3"))
         activityRule.scenario.recreate()
         onView(ViewMatchers.withId(R.id.switchRecurring))
             .check(matches(ViewMatchers.isChecked()))
@@ -182,7 +178,7 @@ class MainActivityTest {
 
     @Test
     fun searchBackCollapsesSearchInsteadOfLeavingApp() {
-        onView(ViewMatchers.withId(R.id.searchBar)).perform(click())
+        onView(ViewMatchers.withId(R.id.action_search)).perform(click())
         pressBack()
         onView(ViewMatchers.withId(R.id.fabAddTask))
             .check(matches(ViewMatchers.isDisplayed()))

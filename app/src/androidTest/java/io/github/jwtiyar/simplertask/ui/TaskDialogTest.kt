@@ -57,7 +57,6 @@ class TaskDialogTest {
     @Test
     fun dialog_priorityChipsExist() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.chipLow))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
         onView(ViewMatchers.withId(R.id.chipMedium))
@@ -69,7 +68,6 @@ class TaskDialogTest {
     @Test
     fun dialog_categorySpinnerExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.spinnerCategory))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -77,7 +75,6 @@ class TaskDialogTest {
     @Test
     fun dialog_reminderSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.switchReminder))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -85,7 +82,6 @@ class TaskDialogTest {
     @Test
     fun dialog_recurringSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.switchRecurring))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -93,7 +89,6 @@ class TaskDialogTest {
     @Test
     fun dialog_defaultPriorityIsMedium() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
-        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
         onView(ViewMatchers.withId(R.id.chipMedium))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }

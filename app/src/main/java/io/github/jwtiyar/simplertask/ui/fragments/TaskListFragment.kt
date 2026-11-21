@@ -1,5 +1,6 @@
 package io.github.jwtiyar.simplertask.ui.fragments
 
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -11,24 +12,31 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.paging.CombinedLoadStates
 import androidx.paging.LoadState
+import androidx.paging.PagingData
+import androidx.paging.insertSeparators
+import androidx.paging.map
 import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.color.MaterialColors
 import dagger.hilt.android.AndroidEntryPoint
-import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.MainActivity
+import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.entity.Task
 import io.github.jwtiyar.simplertask.data.model.TaskAction
 import io.github.jwtiyar.simplertask.databinding.FragmentTaskListBinding
+import io.github.jwtiyar.simplertask.ui.UiEvent
+import io.github.jwtiyar.simplertask.ui.adapters.TaskListItem
 import io.github.jwtiyar.simplertask.ui.adapters.TaskPagingAdapter
 import io.github.jwtiyar.simplertask.ui.adapters.TaskSwipeCallback
 import io.github.jwtiyar.simplertask.ui.dialogs.TaskDialogManager
 import io.github.jwtiyar.simplertask.utils.setupVertical
 import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
-import io.github.jwtiyar.simplertask.ui.UiEvent
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import javax.inject.Inject
 
 /**
@@ -45,11 +53,19 @@ class TaskListFragment : Fragment() {
     private lateinit var taskAdapter: TaskPagingAdapter
     private var swipeCallback: TaskSwipeCallback? = null
     private var itemTouchHelper: ItemTouchHelper? = null
-    
+
     @Inject
     lateinit var dialogManager: TaskDialogManager
 
     private var filterType: TaskViewModel.TaskFilter = TaskViewModel.TaskFilter.PENDING
+
+    private enum class DateBucket(val titleRes: Int) {
+        OVERDUE(R.string.section_overdue),
+        TODAY(R.string.section_today),
+        TOMORROW(R.string.section_tomorrow),
+        UPCOMING(R.string.section_upcoming),
+        ANYTIME(R.string.section_anytime)
+    }
 
     companion object {
         private const val ARG_FILTER_TYPE = "filter_type"
@@ -89,9 +105,7 @@ class TaskListFragment : Fragment() {
     private fun setupRecyclerView() {
         taskAdapter = TaskPagingAdapter(
             onTaskClick = { task ->
-                viewLifecycleOwner.lifecycleScope.launch {
-                    taskViewModel.toggleTaskCompletion(task)
-                }
+                handleToggleCompletion(task)
             },
             onEditClick = { task ->
                 viewLifecycleOwner.lifecycleScope.launch {
@@ -131,86 +145,182 @@ class TaskListFragment : Fragment() {
         )
 
         binding.recyclerView.setupVertical(taskAdapter)
-
-        // Setup swipe actions
         setupSwipeActions()
+    }
 
-        // SwipeRefresh setup
-        binding.swipeRefresh.setColorSchemeResources(
-            R.color.primary,
-            R.color.secondary,
-            R.color.tertiary
-        )
-
-        binding.swipeRefresh.setOnRefreshListener {
-            taskAdapter.refresh()
+    private fun effectiveFilterFor(globalFilter: TaskViewModel.TaskFilter): TaskViewModel.TaskFilter {
+        return when (globalFilter) {
+            TaskViewModel.TaskFilter.SAVED,
+            TaskViewModel.TaskFilter.ARCHIVED,
+            TaskViewModel.TaskFilter.RECURRING,
+            TaskViewModel.TaskFilter.CATEGORY,
+            TaskViewModel.TaskFilter.ALL -> globalFilter
+            else -> filterType
         }
+    }
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            taskAdapter.loadStateFlow.collect { loadStates: CombinedLoadStates ->
-                val currentBinding = _binding ?: return@collect
-                val isLoading = loadStates.refresh is LoadState.Loading
-                if (isLoading) {
-                    currentBinding.swipeRefresh.isRefreshing = true
-                } else {
-                    currentBinding.swipeRefresh.isRefreshing = false
-                }
+    private fun dateBucketFor(dueDateMillis: Long?, today: LocalDate): DateBucket {
+        if (dueDateMillis == null) return DateBucket.ANYTIME
+        val dueDate = Instant.ofEpochMilli(dueDateMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+        return when {
+            dueDate.isBefore(today) -> DateBucket.OVERDUE
+            dueDate.isEqual(today) -> DateBucket.TODAY
+            dueDate.isEqual(today.plusDays(1)) -> DateBucket.TOMORROW
+            else -> DateBucket.UPCOMING
+        }
+    }
 
-                val errorState = loadStates.refresh as? LoadState.Error
-                    ?: loadStates.append as? LoadState.Error
-                    ?: loadStates.prepend as? LoadState.Error
-                errorState?.let {
-                    taskViewModel.postSnackbar(it.error.message ?: getString(R.string.error_generic))
-                }
+    private fun buildListItems(
+        pagingData: PagingData<Task>,
+        effectiveFilter: TaskViewModel.TaskFilter,
+        sortBy: TaskViewModel.SortBy
+    ): PagingData<TaskListItem> {
+        val entries: PagingData<TaskListItem> = pagingData.map { TaskListItem.Entry(it) }
+        if (effectiveFilter != TaskViewModel.TaskFilter.PENDING || sortBy != TaskViewModel.SortBy.DATE) {
+            return entries
+        }
+        val today = LocalDate.now()
+        return entries.insertSeparators { before: TaskListItem?, after: TaskListItem? ->
+            val afterEntry = after as? TaskListItem.Entry ?: return@insertSeparators null
+            val beforeEntry = before as? TaskListItem.Entry
+            val afterBucket = dateBucketFor(afterEntry.task.dueDateMillis, today)
+            val beforeBucket = beforeEntry?.let { dateBucketFor(it.task.dueDateMillis, today) }
+            if (beforeBucket != afterBucket) {
+                TaskListItem.Header(
+                    id = "header_${afterBucket.name}",
+                    titleRes = afterBucket.titleRes,
+                    isOverdue = afterBucket == DateBucket.OVERDUE
+                )
+            } else {
+                null
             }
         }
     }
+
+    private fun updateEmptyState(effectiveFilter: TaskViewModel.TaskFilter) {
+        val currentBinding = _binding ?: return
+        val (iconRes, titleRes, subtitleRes, useIllustrationSize) = when (effectiveFilter) {
+            TaskViewModel.TaskFilter.COMPLETED -> EmptyStateSpec(
+                R.drawable.ic_check_circle_outline_24dp,
+                R.string.empty_completed_title,
+                R.string.empty_completed_subtitle,
+                false
+            )
+            TaskViewModel.TaskFilter.SAVED -> EmptyStateSpec(
+                R.drawable.ic_star_border_24dp,
+                R.string.empty_starred_title,
+                R.string.empty_starred_subtitle,
+                false
+            )
+            TaskViewModel.TaskFilter.ARCHIVED -> EmptyStateSpec(
+                R.drawable.ic_menu_archive,
+                R.string.empty_archive_title,
+                R.string.empty_archive_subtitle,
+                false
+            )
+            TaskViewModel.TaskFilter.RECURRING -> EmptyStateSpec(
+                R.drawable.ic_repeat_24dp,
+                R.string.empty_recurring_title,
+                R.string.empty_recurring_subtitle,
+                false
+            )
+            TaskViewModel.TaskFilter.CATEGORY -> EmptyStateSpec(
+                R.drawable.ic_label_24dp,
+                R.string.empty_category_title,
+                R.string.empty_category_subtitle,
+                false
+            )
+            TaskViewModel.TaskFilter.PENDING,
+            TaskViewModel.TaskFilter.ALL -> EmptyStateSpec(
+                R.drawable.ic_empty_state_illustration,
+                R.string.empty_tasks_title,
+                R.string.empty_tasks_subtitle,
+                true
+            )
+        }
+
+        currentBinding.emptyTitle.setText(titleRes)
+        currentBinding.emptySubtitle.setText(subtitleRes)
+        currentBinding.emptyIllustration.setImageResource(iconRes)
+
+        val density = resources.displayMetrics.density
+        val sizePx = ((if (useIllustrationSize) 160 else 72) * density).toInt()
+        val lp = currentBinding.emptyIllustration.layoutParams
+        if (lp.width != sizePx || lp.height != sizePx) {
+            lp.width = sizePx
+            lp.height = sizePx
+            currentBinding.emptyIllustration.layoutParams = lp
+        }
+        if (useIllustrationSize) {
+            currentBinding.emptyIllustration.imageTintList = null
+            currentBinding.emptyIllustration.alpha = 0.85f
+        } else {
+            val tintColor = MaterialColors.getColor(
+                currentBinding.emptyIllustration,
+                com.google.android.material.R.attr.colorPrimary
+            )
+            currentBinding.emptyIllustration.imageTintList = ColorStateList.valueOf(tintColor)
+            currentBinding.emptyIllustration.alpha = 0.6f
+        }
+    }
+
+    private data class EmptyStateSpec(
+        val iconRes: Int,
+        val titleRes: Int,
+        val subtitleRes: Int,
+        val useIllustrationSize: Boolean
+    )
 
     private fun observeViewModel() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    taskViewModel.uiState.map { it.currentFilter to it.sortBy }.distinctUntilChanged().collectLatest { (globalFilter, _) ->
-                        // If global filter is a drawer-only item, everyone shows it.
-                        // If global filter is PENDING/COMPLETED, we stay in tabbed mode.
-                        val effectiveFilter = when (globalFilter) {
-                            TaskViewModel.TaskFilter.SAVED,
-                            TaskViewModel.TaskFilter.ARCHIVED,
-                            TaskViewModel.TaskFilter.RECURRING,
-                            TaskViewModel.TaskFilter.CATEGORY,
-                            TaskViewModel.TaskFilter.ALL -> globalFilter
-                            else -> filterType
+                    taskViewModel.uiState
+                        .map { it.currentFilter to it.sortBy }
+                        .distinctUntilChanged()
+                        .collectLatest { (globalFilter, sortBy) ->
+                            val effectiveFilter = effectiveFilterFor(globalFilter)
+                            updateEmptyState(effectiveFilter)
+
+                            itemTouchHelper?.attachToRecyclerView(null)
+                            itemTouchHelper?.attachToRecyclerView(binding.recyclerView)
+
+                            taskViewModel.getPagedTasks(effectiveFilter).collectLatest { pagingData ->
+                                taskAdapter.submitData(buildListItems(pagingData, effectiveFilter, sortBy))
+                            }
                         }
+                }
 
-                        // Force ItemTouchHelper to refresh movement flags by re-attaching
-                        itemTouchHelper?.attachToRecyclerView(null)
-                        itemTouchHelper?.attachToRecyclerView(binding.recyclerView)
-
-                        taskViewModel.getPagedTasks(effectiveFilter).collectLatest { pagingData ->
-                            taskAdapter.submitData(pagingData)
+                launch {
+                    taskViewModel.categories.collectLatest {
+                        if (taskAdapter.itemCount > 0) {
+                            taskAdapter.notifyDataSetChanged()
                         }
                     }
                 }
 
-                // Observe adapter load state to show/hide empty state
                 launch {
-                    taskAdapter.loadStateFlow.collectLatest { loadState ->
+                    taskAdapter.loadStateFlow.collectLatest { loadStates: CombinedLoadStates ->
                         val currentBinding = _binding ?: return@collectLatest
-                        val isEmpty = loadState.refresh is androidx.paging.LoadState.NotLoading &&
-                                    taskAdapter.itemCount == 0
+                        val isEmpty = loadStates.refresh is LoadState.NotLoading &&
+                            taskAdapter.itemCount == 0
                         currentBinding.emptyStateView.visibility = if (isEmpty) View.VISIBLE else View.GONE
-                        currentBinding.swipeRefresh.visibility = if (isEmpty) View.GONE else View.VISIBLE
+                        currentBinding.recyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+
+                        val errorState = loadStates.refresh as? LoadState.Error
+                            ?: loadStates.append as? LoadState.Error
+                            ?: loadStates.prepend as? LoadState.Error
+                        errorState?.let {
+                            taskViewModel.postSnackbar(it.error.message ?: getString(R.string.error_generic))
+                        }
                     }
                 }
 
                 launch {
                     taskViewModel.events.collect { event ->
                         when (event) {
-                            is UiEvent.RefreshList -> {
-                                // taskViewModel.postToast("Refreshed") // Debug only if needed
-                                taskAdapter.refresh()
-                            }
-                            else -> {} // Handled in Activity
+                            is UiEvent.RefreshList -> taskAdapter.refresh()
+                            else -> Unit
                         }
                     }
                 }
@@ -218,44 +328,35 @@ class TaskListFragment : Fragment() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        // Fragment resumed - paging will handle data automatically
+    private fun handleToggleCompletion(task: Task) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val wasCompleted = task.isCompleted
+            val nextTaskId = taskViewModel.toggleTaskCompletion(task)
+            val message = if (!wasCompleted) {
+                getString(R.string.task_completed, task.title)
+            } else {
+                getString(R.string.task_pending, task.title)
+            }
+
+            taskViewModel.postSnackbar(
+                message = message,
+                actionLabel = getString(R.string.undo),
+                action = {
+                    if (wasCompleted) taskViewModel.setTaskCompletion(task, true)
+                    else taskViewModel.undoCompletion(task, nextTaskId)
+                }
+            )
+        }
     }
 
     private fun setupSwipeActions() {
         val callback = TaskSwipeCallback(
             context = requireContext(),
             filterProvider = {
-                val globalFilter = taskViewModel.uiState.value.currentFilter
-                when (globalFilter) {
-                    TaskViewModel.TaskFilter.SAVED,
-                    TaskViewModel.TaskFilter.ARCHIVED,
-                    TaskViewModel.TaskFilter.RECURRING,
-                    TaskViewModel.TaskFilter.CATEGORY,
-                    TaskViewModel.TaskFilter.ALL -> globalFilter
-                    else -> filterType
-                }
+                effectiveFilterFor(taskViewModel.uiState.value.currentFilter)
             },
-            onSwipeComplete = { task, position ->
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val wasCompleted = task.isCompleted
-                    val nextTaskId = taskViewModel.toggleTaskCompletion(task)
-                    
-                    val message = if (!wasCompleted) 
-                        getString(R.string.task_completed, task.title) 
-                    else 
-                        getString(R.string.task_pending, task.title)
-
-                    taskViewModel.postSnackbar(
-                        message = message,
-                        actionLabel = getString(R.string.undo),
-                        action = {
-                            if (wasCompleted) taskViewModel.setTaskCompletion(task, true)
-                            else taskViewModel.undoCompletion(task, nextTaskId)
-                        }
-                    )
-                }
+            onSwipeComplete = { task, _ ->
+                handleToggleCompletion(task)
             },
             onSwipeDelete = { task, position ->
                 deleteTaskWithUndo(task, position)
