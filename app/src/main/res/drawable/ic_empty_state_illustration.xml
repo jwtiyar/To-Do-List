@@ -4,73 +4,39 @@
     android:viewportWidth="120"
     android:viewportHeight="120">
 
-    <!-- Subtle background circle / aura -->
+    <!-- Soft tonal circular backdrop -->
     <path
+        android:fillAlpha="0.5"
         android:fillColor="?attr/colorPrimaryContainer"
-        android:pathData="M60,10A50,50 0 1,0 110,60A50,50 0 0,0 60,10Z"
-        android:alpha="0.35" />
+        android:pathData="M60,14a46,46 0 1,0 0,92a46,46 0 1,0 0,-92Z" />
 
-    <!-- Notepad card background -->
+    <!-- Clean rounded checklist card -->
     <path
-        android:fillColor="?attr/colorSurface"
-        android:pathData="M38,28h44a8,8 0 0,1 8,8v56a8,8 0 0,1 -8,8H38a8,8 0 0,1 -8,-8V36a8,8 0 0,1 8,-8Z" />
-
-    <!-- Notepad card border -->
-    <path
+        android:fillColor="?attr/colorSurfaceContainerLow"
+        android:pathData="M34,38H86A10,10 0 0,1 96,48V72A10,10 0 0,1 86,82H34A10,10 0 0,1 24,72V48A10,10 0 0,1 34,38Z"
         android:strokeColor="?attr/colorOutlineVariant"
-        android:strokeWidth="2"
+        android:strokeWidth="1.5" />
+
+    <!-- Primary check badge -->
+    <path
+        android:fillColor="?attr/colorPrimary"
+        android:pathData="M42,45a7.5,7.5 0 1,0 0,15a7.5,7.5 0 1,0 0,-15Z" />
+
+    <!-- Checkmark inside badge -->
+    <path
         android:fillColor="#00000000"
-        android:pathData="M38,28h44a8,8 0 0,1 8,8v56a8,8 0 0,1 -8,8H38a8,8 0 0,1 -8,-8V36a8,8 0 0,1 8,-8Z" />
+        android:pathData="M38.8,52.7L41.2,55.1L45.5,50.3"
+        android:strokeColor="?attr/colorOnPrimary"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.2" />
 
-    <!-- Clip at the top -->
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M50,23h20a3,3 0 0,1 3,3v6a3,3 0 0,1 -3,3H50a3,3 0 0,1 -3,-3v-6a3,3 0 0,1 3,-3Z" />
-    <path
-        android:fillColor="?attr/colorOnPrimary"
-        android:pathData="M56,27h8a1.5,1.5 0 0,1 0,3h-8a1.5,1.5 0 0,1 0,-3Z" />
-
-    <!-- Checklist rows -->
-    <!-- Row 1: checkbox + line -->
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M40,46a4,4 0 1,1 0,0.1Z" />
+    <!-- Two restrained rounded task lines -->
     <path
         android:fillColor="?attr/colorSurfaceVariant"
-        android:pathData="M48,44h30a2,2 0 0,1 0,4H48a2,2 0 0,1 0,-4Z" />
+        android:pathData="M58.5,50H83A2.5,2.5 0 0,1 85.5,52.5A2.5,2.5 0 0,1 83,55H58.5A2.5,2.5 0 0,1 56,52.5A2.5,2.5 0 0,1 58.5,50Z" />
 
-    <!-- Row 2: checkbox + line -->
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M40,58a4,4 0 1,1 0,0.1Z" />
     <path
         android:fillColor="?attr/colorSurfaceVariant"
-        android:pathData="M48,56h24a2,2 0 0,1 0,4H48a2,2 0 0,1 0,-4Z" />
-
-    <!-- Row 3: checkbox + line -->
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M40,70a4,4 0 1,1 0,0.1Z" />
-    <path
-        android:fillColor="?attr/colorSurfaceVariant"
-        android:pathData="M48,68h20a2,2 0 0,1 0,4H48a2,2 0 0,1 0,-4Z" />
-
-    <!-- Big friendly celebratory check badge overlapping bottom-right -->
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M78,74a14,14 0 1,0 28,0a14,14 0 1,0 -28,0Z" />
-    <path
-        android:fillColor="?attr/colorOnPrimary"
-        android:pathData="M87,74l3.5,3.5l7.5,-7.5l1.5,1.5l-9,9l-5,-5Z" />
-
-    <!-- Playful sparkles around badge -->
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M102,52l1,3l3,1l-3,1l-1,3l-1,-3l-3,-1l3,-1Z" />
-    <path
-        android:fillColor="?attr/colorPrimary"
-        android:pathData="M24,42l1,2.5l2.5,1l-2.5,1l-1,2.5l-1,-2.5l-2.5,-1l2.5,-1Z" />
-    <path
-        android:fillColor="?attr/colorSecondary"
-        android:pathData="M88,20l0.8,2l2,0.8l-2,0.8l-0.8,2l-0.8,-2l-2,-0.8l2,-0.8Z" />
+        android:pathData="M37,67.5H72.5A2.5,2.5 0 0,1 75,70A2.5,2.5 0 0,1 72.5,72.5H37A2.5,2.5 0 0,1 34.5,70A2.5,2.5 0 0,1 37,67.5Z" />
 </vector>

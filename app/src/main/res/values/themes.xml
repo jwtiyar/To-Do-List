@@ -1,169 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
-    <style name="Theme.TaskManager" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Material 3 color attributes -->
+    <style name="Theme.SimplerTask" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Material 3 primary palette -->
         <item name="colorPrimary">@color/primary</item>
         <item name="colorOnPrimary">@color/on_primary</item>
         <item name="colorPrimaryContainer">@color/primary_container</item>
         <item name="colorOnPrimaryContainer">@color/on_primary_container</item>
-        
+
+        <!-- Material 3 secondary palette -->
         <item name="colorSecondary">@color/secondary</item>
         <item name="colorOnSecondary">@color/on_secondary</item>
         <item name="colorSecondaryContainer">@color/secondary_container</item>
         <item name="colorOnSecondaryContainer">@color/on_secondary_container</item>
-        
+
+        <!-- Material 3 tertiary palette -->
         <item name="colorTertiary">@color/tertiary</item>
         <item name="colorOnTertiary">@color/on_tertiary</item>
         <item name="colorTertiaryContainer">@color/tertiary_container</item>
         <item name="colorOnTertiaryContainer">@color/on_tertiary_container</item>
-        
+
+        <!-- Material 3 error palette -->
         <item name="colorError">@color/error</item>
         <item name="colorOnError">@color/on_error</item>
         <item name="colorErrorContainer">@color/error_container</item>
         <item name="colorOnErrorContainer">@color/on_error_container</item>
-        
+
+        <!-- Material 3 surfaces & outlines -->
         <item name="colorSurface">@color/surface</item>
         <item name="colorOnSurface">@color/on_surface</item>
         <item name="colorSurfaceVariant">@color/surface_variant</item>
         <item name="colorOnSurfaceVariant">@color/on_surface_variant</item>
-        
+        <item name="colorSurfaceContainerLowest">@color/surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/surface_container_highest</item>
         <item name="colorOutline">@color/outline</item>
         <item name="colorOutlineVariant">@color/outline_variant</item>
-        <!-- Surface tint for Material 3 components -->
+        <item name="colorSurfaceInverse">@color/inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/inverse_primary</item>
         <item name="colorPrimarySurface">@color/primary</item>
         <item name="scrimBackground">@color/scrim</item>
-        
-        <!-- Background and foreground colors -->
+
+        <!-- Platform background & window configuration -->
         <item name="android:colorBackground">@color/background</item>
         <item name="android:colorForeground">@color/on_background</item>
-        <item name="android:colorBackgroundFloating">?attr/colorSurface</item>
-        
-        <!-- Window insets and edge-to-edge handled via enableEdgeToEdge() -->
-        <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
-        
-        <!-- Window configuration -->
-        <item name="android:windowBackground">@color/background</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:windowAnimationStyle">@style/WindowAnimationTransition</item>
-        
-        <!-- Material 3 attributes -->
-        <item name="isLightTheme">true</item>
-        <item name="elevationOverlayEnabled">true</item>
-        <item name="elevationOverlayColor">@color/elevation_overlay</item>
-        
-        <!-- Material 3 component styles -->
-        <item name="materialButtonStyle">@style/Widget.Material3.Button</item>
-        <item name="materialCardViewStyle">@style/Widget.Material3.CardView</item>
-        <item name="floatingActionButtonStyle">@style/Widget.Material3.FloatingActionButton</item>
 
-        <!-- Enhanced component styles -->
-        <item name="chipStyle">@style/Widget.Material3.Chip.Assist</item>
-        <item name="textInputStyle">@style/Widget.Material3.TextInputLayout.FilledBox</item>
-        <item name="switchStyle">@style/Widget.Material3.CompoundButton.MaterialSwitch</item>
-        
-        <!-- Text appearance -->
-        <!-- Text styles -->
-        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Material3.HeadlineSmall</item>
-        <item name="textAppearanceTitleMedium">@style/TextAppearance.Material3.TitleMedium</item>
-        <item name="textAppearanceBodyMedium">@style/TextAppearance.Material3.BodyMedium</item>
-        
-        <!-- Shape -->
-        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Material3.SmallComponent</item>
-        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Material3.MediumComponent</item>
-        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.Material3.LargeComponent</item>
-        
-        <!-- Elevation overlay -->
-        
-        
-        
-        <!-- Enable edge-to-edge display -->
+        <!-- Edge-to-edge system bar contrast -->
         <item name="android:enforceNavigationBarContrast" tools:targetApi="q">false</item>
         <item name="android:enforceStatusBarContrast" tools:targetApi="q">false</item>
-        
-        <!-- Scrim -->
-        
     </style>
 
-    <!-- Text Styles -->
-    <style name="TextAppearance.TaskManager.Headline.Small" parent="TextAppearance.Material3.HeadlineSmall">
-        <item name="android:textColor">@color/on_surface</item>
-        <item name="android:letterSpacing">0</item>
-    </style>
-
-    <style name="TextAppearance.TaskManager.Title.Medium" parent="TextAppearance.Material3.TitleMedium">
-        <item name="android:textColor">@color/on_surface</item>
-    </style>
-
-    <style name="TextAppearance.TaskManager.Body.Medium" parent="TextAppearance.Material3.BodyMedium">
-        <item name="android:textColor">@color/on_surface_variant</item>
-    </style>
-
-    <!-- Component Styles -->
-    <style name="Widget.TaskManager.Button" parent="Widget.Material3.Button">
-        <item name="android:minHeight">48dp</item>
-        <item name="android:paddingHorizontal">24dp</item>
-        <item name="cornerRadius">12dp</item>
-    </style>
-
-    <style name="Widget.TaskManager.CardView" parent="Widget.Material3.CardView">
-        <item name="strokeWidth">0dp</item>
-        <item name="cardElevation">1dp</item>
-        <item name="cardForegroundColor">@color/surface</item>
-        <item name="cardBackgroundColor">@color/surface</item>
-    </style>
-
-    <style name="Widget.TaskManager.FloatingActionButton" parent="Widget.Material3.FloatingActionButton">
-        <item name="backgroundTint">?attr/colorPrimary</item>
-        <item name="tint">?attr/colorOnPrimary</item>
-        <item name="elevation">6dp</item>
-        <item name="hoveredFocusedTranslationZ">8dp</item>
-        <item name="pressedTranslationZ">4dp</item>
-    </style>
-
-    <!-- Shape Appearances -->
-    <style name="ShapeAppearance.TaskManager.SmallComponent" parent="ShapeAppearance.Material3.SmallComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">8dp</item>
-    </style>
-
-    <style name="ShapeAppearance.TaskManager.MediumComponent" parent="ShapeAppearance.Material3.MediumComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">12dp</item>
-    </style>
-
-    <style name="ShapeAppearance.TaskManager.LargeComponent" parent="ShapeAppearance.Material3.LargeComponent">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">16dp</item>
-    </style>
-
-    <!-- Task Card Styles -->
-    <style name="Widget.TaskManager.TaskCard" parent="Widget.Material3.CardView.Elevated">
-        <item name="cardCornerRadius">16dp</item>
-        <item name="cardElevation">1dp</item>
-        <item name="strokeWidth">1dp</item>
-        <item name="strokeColor">?attr/colorOutlineVariant</item>
-        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
-    </style>
-
-    <!-- Priority Chip Styles -->
-    <style name="Widget.TaskManager.PriorityChip" parent="Widget.Material3.Chip.Suggestion">
-        <item name="chipBackgroundColor">?attr/colorPrimaryContainer</item>
-        <item name="chipStrokeColor">?attr/colorPrimary</item>
-        <item name="chipStrokeWidth">1dp</item>
-        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
-        <item name="android:textSize">11sp</item>
-        <item name="chipMinHeight">24dp</item>
-        <item name="ensureMinTouchTargetSize">false</item>
-    </style>
-
-    <!-- Recurring Chip Style -->
-    <style name="Widget.TaskManager.RecurringChip" parent="Widget.Material3.Chip.Assist">
-        <item name="chipBackgroundColor">?attr/colorSecondaryContainer</item>
-        <item name="chipStrokeColor">?attr/colorSecondary</item>
-        <item name="chipStrokeWidth">1dp</item>
-        <item name="chipMinHeight">24dp</item>
-        <item name="android:textColor">?attr/colorOnSecondaryContainer</item>
-        <item name="chipIconTint">?attr/colorOnSecondaryContainer</item>
-        <item name="ensureMinTouchTargetSize">false</item>
-    </style>
-</resources> 
+    <!-- Backward-compatibility theme aliases -->
+    <style name="AppTheme" parent="Theme.SimplerTask" />
+    <style name="Theme.TaskManager" parent="Theme.SimplerTask" />
+</resources>

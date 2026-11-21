@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Semantic Priority Colors (Night) -->
+    <color name="priority_low_bg">#173322</color>
+    <color name="priority_low_fg">#86EFAC</color>
+    <color name="priority_low">#2E7D32</color>
+
+    <color name="priority_medium_bg">#3B2A12</color>
+    <color name="priority_medium_fg">#FCD34D</color>
+    <color name="priority_medium">#F59E0B</color>
+
+    <color name="priority_high_bg">#3D1A1A</color>
+    <color name="priority_high_fg">#FCA5A5</color>
+    <color name="priority_high">#B91C1C</color>
+
+    <!-- Swipe Reopen Background -->
+    <color name="swipe_reopen_bg">#395BB5</color>
+</resources>

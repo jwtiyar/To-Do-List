@@ -1,11 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Default priority colors for Android 8–11. -->
-    <color name="priority_low">#4CAF50</color>
-    <color name="priority_medium">#FF9800</color>
-    <color name="priority_high">#F44336</color>
+    <!-- Semantic Priority Colors (Light) -->
+    <color name="priority_low_bg">#E3F5E8</color>
+    <color name="priority_low_fg">#166534</color>
+    <color name="priority_low">#1E7E34</color>
 
-    <!-- Fallback colors for older Android versions -->
-    <color name="priority_low_fallback">#4CAF50</color>
-    <color name="priority_medium_fallback">#FF9800</color>
-    <color name="priority_high_fallback">#F44336</color>
+    <color name="priority_medium_bg">#FEF3C7</color>
+    <color name="priority_medium_fg">#92400E</color>
+    <color name="priority_medium">#D97706</color>
+
+    <color name="priority_high_bg">#FEE2E2</color>
+    <color name="priority_high_fg">#991B1B</color>
+    <color name="priority_high">#C62828</color>
+
+    <!-- Swipe Reopen Background -->
+    <color name="swipe_reopen_bg">#2B59C3</color>
+
+    <!-- Legacy fallback aliases -->
+    <color name="priority_low_fallback">@color/priority_low</color>
+    <color name="priority_medium_fallback">@color/priority_medium</color>
+    <color name="priority_high_fallback">@color/priority_high</color>
 </resources>

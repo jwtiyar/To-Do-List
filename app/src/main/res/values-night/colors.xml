@@ -1,35 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="surface">#1C1B1F</color>
-    <color name="on_surface">#E6E1E5</color>
-    <color name="surface_variant">#49454F</color>
-    <color name="on_surface_variant">#CAC4D0</color>
-    <color name="background">#121212</color>
-    <color name="on_background">#E6E1E5</color>
-    
-    <color name="primary">#D0BCFF</color>
-    <color name="on_primary">#381E72</color>
-    <color name="primary_container">#4F378B</color>
-    <color name="on_primary_container">#EADDFF</color>
-    
-    <color name="secondary">#CCC2DC</color>
-    <color name="on_secondary">#332D41</color>
-    <color name="secondary_container">#4A4458</color>
-    <color name="on_secondary_container">#E8DEF8</color>
-    
-    <color name="tertiary">#EFB8C8</color>
-    <color name="on_tertiary">#492532</color>
-    <color name="tertiary_container">#633B48</color>
-    <color name="on_tertiary_container">#FFD8E4</color>
-    
-    <color name="outline">#938F99</color>
-    <color name="outline_variant">#49454F</color>
-    
-    <color name="card_stroke">#33CAC4D0</color>
-    <color name="card_completed_bg">#25232A</color>
+    <!-- Primary Colors -->
+    <color name="primary">#8FB0FF</color>
+    <color name="on_primary">#0B2259</color>
+    <color name="primary_container">#1D397A</color>
+    <color name="on_primary_container">#DCE5FF</color>
 
-    <!-- Navigation Drawer Material 3 Colors -->
-    <color name="nav_item_selected">#E8DEF8</color>
-    <color name="nav_item_unselected">#CAC4D0</color>
-    <color name="nav_item_indicator_bg">#4A4458</color>
+    <!-- Secondary Colors -->
+    <color name="secondary">#B6C2DA</color>
+    <color name="on_secondary">#212C40</color>
+    <color name="secondary_container">#323D52</color>
+    <color name="on_secondary_container">#DCE4F5</color>
+
+    <!-- Tertiary Colors -->
+    <color name="tertiary">#F4A68B</color>
+    <color name="on_tertiary">#4F1B0A</color>
+    <color name="tertiary_container">#702B14</color>
+    <color name="on_tertiary_container">#FFE0D6</color>
+
+    <!-- Error Colors -->
+    <color name="error">#F28B82</color>
+    <color name="on_error">#5F1010</color>
+    <color name="error_container">#7A1C1C</color>
+    <color name="on_error_container">#FDE8E8</color>
+
+    <!-- Surface & Background Colors (Deep Charcoal) -->
+    <color name="background">#121418</color>
+    <color name="on_background">#ECEEF2</color>
+    <color name="surface">#121418</color>
+    <color name="on_surface">#ECEEF2</color>
+    <color name="surface_variant">#272B36</color>
+    <color name="on_surface_variant">#A5ABB8</color>
+    <color name="surface_container_lowest">#0D0F12</color>
+    <color name="surface_container_low">#1A1D24</color>
+    <color name="surface_container">#222630</color>
+    <color name="surface_container_high">#2B303C</color>
+    <color name="surface_container_highest">#343A48</color>
+    <color name="outline">#6E7482</color>
+    <color name="outline_variant">#2D323E</color>
+
+    <!-- Scrim & Inverse -->
+    <color name="scrim">#000000</color>
+    <color name="inverse_surface">#ECEEF2</color>
+    <color name="inverse_on_surface">#181A1F</color>
+    <color name="inverse_primary">#2B59C3</color>
+
+    <!-- Card & Navigation Colors -->
+    <color name="card_stroke">@color/outline_variant</color>
+    <color name="card_completed_bg">@color/surface_container</color>
+    <color name="nav_item_selected">@color/on_secondary_container</color>
+    <color name="nav_item_unselected">@color/on_surface_variant</color>
+    <color name="nav_item_indicator_bg">@color/secondary_container</color>
 </resources>
