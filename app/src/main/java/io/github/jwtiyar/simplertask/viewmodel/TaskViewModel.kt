@@ -395,7 +395,7 @@ class TaskViewModel @Inject constructor(
         data: io.github.jwtiyar.simplertask.data.backup.BackupManager.BackupData,
         replaceExisting: Boolean = false
     ) {
-        taskLifecycle.importBackup(data, replaceExisting)
-        postToast(application.getString(R.string.task_imported_count, data.tasks.size))
+        val importedCount = taskLifecycle.importBackup(data, replaceExisting)
+        postToast(application.getString(R.string.task_imported_count, importedCount))
     }
 }

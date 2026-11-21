@@ -26,7 +26,7 @@ class TaskLifecycle @Inject constructor(
         )
     }
 
-    suspend fun importBackup(data: BackupManager.BackupData, replaceExisting: Boolean) {
+    suspend fun importBackup(data: BackupManager.BackupData, replaceExisting: Boolean): Int {
         val originalIds = data.tasks.map { it.id }
         require(originalIds.all { it > 0 } && originalIds.distinct().size == originalIds.size) {
             "Backup contains duplicate or invalid task IDs"
@@ -50,18 +50,35 @@ class TaskLifecycle @Inject constructor(
                 val existing = categoryDao.getCategoryByName(category.name)
                 categoryIds[category.id] = existing?.id ?: categoryDao.insertCategory(category.copy(id = 0)).toInt()
             }
-            val taskIds = mutableMapOf<Int, Int>()
-            val tasks = data.tasks.map { task ->
-                val categoryId = task.categoryId?.let { categoryIds[it] }
-                // Legacy backups did not carry category records; keep their tasks uncategorized.
-                val row = task.copy(id = 0, parentTaskId = null, categoryId = categoryId, notificationId = null)
-                val id = database.taskDao().insertTask(row).toInt()
-                taskIds[task.id] = id
-                row.copy(id = id)
+            val existingTasks = if (replaceExisting) {
+                emptyList()
+            } else {
+                database.taskDao().getAllTasksForBackup()
             }
-            tasks.mapIndexed { index, row ->
-                val parentId = data.tasks[index].parentTaskId?.let(taskIds::get)
-                row.copy(parentTaskId = parentId).also {
+            val consumedExistingIds = mutableSetOf<Int>()
+            val taskIds = mutableMapOf<Int, Int>()
+            val newlyInserted = mutableListOf<Pair<Task, Task>>()
+            for (task in data.tasks) {
+                val categoryId = task.categoryId?.let { categoryIds[it] }
+                val existing = if (!replaceExisting) {
+                    findMatchingExistingTask(existingTasks, consumedExistingIds, task, categoryId)
+                } else {
+                    null
+                }
+                if (existing != null) {
+                    consumedExistingIds.add(existing.id)
+                    taskIds[task.id] = existing.id
+                } else {
+                    // Legacy backups did not carry category records; keep their tasks uncategorized.
+                    val row = task.copy(id = 0, parentTaskId = null, categoryId = categoryId, notificationId = null)
+                    val id = database.taskDao().insertTask(row).toInt()
+                    taskIds[task.id] = id
+                    newlyInserted.add(task to row.copy(id = id))
+                }
+            }
+            newlyInserted.map { (originalTask, insertedRow) ->
+                val parentId = originalTask.parentTaskId?.let(taskIds::get)
+                insertedRow.copy(parentTaskId = parentId).also {
                     if (parentId != null) database.taskDao().updateTask(it)
                 }
             }
@@ -69,7 +86,34 @@ class TaskLifecycle @Inject constructor(
         before.forEach(reminders::cancelNotification)
         restored.forEach(reminders::scheduleNotification)
         TaskWidgetProvider.updateAllWidgets(context)
+        return restored.size
     }
+
+    private fun findMatchingExistingTask(
+        existingTasks: List<Task>,
+        consumedExistingIds: Set<Int>,
+        incoming: Task,
+        mappedCategoryId: Int?
+    ): Task? {
+        return existingTasks.firstOrNull {
+            it.id !in consumedExistingIds && it.id == incoming.id && matchesIncoming(it, incoming, mappedCategoryId)
+        } ?: existingTasks.firstOrNull {
+            it.id !in consumedExistingIds && matchesIncoming(it, incoming, mappedCategoryId)
+        }
+    }
+
+    private fun matchesIncoming(existing: Task, incoming: Task, mappedCategoryId: Int?): Boolean =
+        existing.title == incoming.title &&
+            existing.description == incoming.description &&
+            existing.isCompleted == incoming.isCompleted &&
+            existing.isSaved == incoming.isSaved &&
+            existing.isArchived == incoming.isArchived &&
+            existing.dueDateMillis == incoming.dueDateMillis &&
+            existing.priority == incoming.priority &&
+            existing.recurrenceType == incoming.recurrenceType &&
+            existing.recurrenceInterval == incoming.recurrenceInterval &&
+            existing.recurrenceEndDate == incoming.recurrenceEndDate &&
+            existing.categoryId == mappedCategoryId
     suspend fun create(task: Task): Task {
         val id = repository.insertTask(task)
         val inserted = task.copy(id = id.toInt())

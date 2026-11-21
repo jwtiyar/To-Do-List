@@ -223,4 +223,61 @@ class TaskCompletionTest {
         val widgetTasks = dao.getTopPendingTasksForWidget(10)
         assertEquals(listOf("Soonest", "Later", "Anytime"), widgetTasks.map { it.title })
     }
+
+    @Test
+    fun addingTasksFromBackupSkipsExistingDuplicatesAndLinksNewOccurrences() = runBlocking {
+        val dao = database.taskDao()
+        val categoryId = database.categoryDao().insertCategory(
+            Category(name = "Bills", color = 0xff8822aa.toInt())
+        ).toInt()
+        val parentId = dao.insertTask(
+            Task(
+                title = "Pay rent",
+                description = "Monthly apartment rent",
+                dueDateMillis = 1_000_000L,
+                priority = Priority.HIGH,
+                recurrenceType = RecurrenceType.MONTHLY,
+                recurrenceInterval = 1,
+                categoryId = categoryId
+            )
+        ).toInt()
+        val existingOccurrenceId = dao.insertTask(
+            Task(
+                title = "Pay rent",
+                description = "Monthly apartment rent",
+                dueDateMillis = 2_000_000L,
+                priority = Priority.HIGH,
+                recurrenceType = RecurrenceType.MONTHLY,
+                recurrenceInterval = 1,
+                parentTaskId = parentId,
+                categoryId = categoryId,
+                isCompleted = true
+            )
+        ).toInt()
+        val lifecycle = TaskLifecycle(
+            TaskRepository(dao, database.categoryDao()),
+            NotificationHelper(ApplicationProvider.getApplicationContext()),
+            ApplicationProvider.getApplicationContext(),
+            database
+        )
+
+        val snapshot = lifecycle.backupData()
+        assertEquals(0, lifecycle.importBackup(snapshot, replaceExisting = false))
+        assertEquals(2, dao.getAllTasksForBackup().size)
+
+        val newChild = snapshot.tasks.first { it.id == parentId }.copy(
+            id = existingOccurrenceId + 100,
+            dueDateMillis = 3_000_000L,
+            parentTaskId = parentId,
+            isCompleted = false
+        )
+        val updatedBackup = snapshot.copy(tasks = listOf(newChild) + snapshot.tasks)
+        assertEquals(1, lifecycle.importBackup(updatedBackup, replaceExisting = false))
+
+        val allAfterMerge = dao.getAllTasksForBackup()
+        assertEquals(3, allAfterMerge.size)
+        val insertedChild = allAfterMerge.single { it.dueDateMillis == 3_000_000L }
+        assertEquals(parentId, insertedChild.parentTaskId)
+        assertEquals(categoryId, insertedChild.categoryId)
+    }
 }

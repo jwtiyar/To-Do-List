@@ -414,20 +414,32 @@ class TaskViewModelComprehensiveTest {
     fun `importTasksFromBackup with replaceExisting uses atomic lifecycle import`() = runTest {
         val tasksToImport = listOf(testTask, testTask.copy(id = 2))
         val data = BackupManager.BackupData(tasksToImport, emptyList())
+        coEvery { taskLifecycle.importBackup(data, true) } returns 2
+        val events = mutableListOf<UiEvent>()
+        val job = collectEvents(events, UnconfinedTestDispatcher(testScheduler))
 
         viewModel.importTasksFromBackup(data, replaceExisting = true)
+        advanceUntilIdle()
 
         coVerify { taskLifecycle.importBackup(data, true) }
+        assertTrue(events.any { it is UiEvent.ShowToast && it.message == "Imported 2 tasks" })
+        job.cancel()
     }
 
     @Test
-    fun `importTasksFromBackup without replaceExisting adds imported tasks`() = runTest {
-        val tasksToImport = listOf(testTask)
+    fun `importTasksFromBackup without replaceExisting adds imported tasks and reports inserted count`() = runTest {
+        val tasksToImport = listOf(testTask, testTask.copy(id = 2))
         val data = BackupManager.BackupData(tasksToImport, emptyList())
+        coEvery { taskLifecycle.importBackup(data, false) } returns 1
+        val events = mutableListOf<UiEvent>()
+        val job = collectEvents(events, UnconfinedTestDispatcher(testScheduler))
 
         viewModel.importTasksFromBackup(data, replaceExisting = false)
+        advanceUntilIdle()
 
         coVerify { taskLifecycle.importBackup(data, false) }
+        assertTrue(events.any { it is UiEvent.ShowToast && it.message == "Imported 1 tasks" })
+        job.cancel()
     }
 
     // ========== Event Helper Tests ==========
