@@ -66,13 +66,13 @@ class TaskWidgetProvider : AppWidgetProvider() {
             // Set up the empty view
             views.setEmptyView(R.id.widget_list_view, R.id.widget_empty_view)
 
-            // Set up click intent for list items
+            // Set up click intent for list items (MUTABLE so fillInIntent task_id extra is merged)
             val clickIntent = Intent(context, MainActivity::class.java)
             val clickPendingIntent = PendingIntent.getActivity(
                 context,
                 0,
                 clickIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
             views.setPendingIntentTemplate(R.id.widget_list_view, clickPendingIntent)
 

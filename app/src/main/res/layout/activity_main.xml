@@ -5,10 +5,10 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/drawerLayout"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:layout_height="match_parent">
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:id="@+id/mainContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="?attr/colorSurface">
@@ -29,6 +29,7 @@
                 android:layout_height="?attr/actionBarSize"
                 android:background="?attr/colorSurface"
                 app:elevation="0dp"
+                app:navigationContentDescription="@string/navigation_drawer_open"
                 app:navigationIcon="@drawable/ic_menu_24dp"
                 app:navigationIconTint="?attr/colorOnSurface"
                 app:title="@string/nav_all_tasks"
@@ -37,7 +38,7 @@
 
             <com.google.android.material.tabs.TabLayout
                 android:id="@+id/tabLayout"
-                style="@style/Widget.Material3.TabLayout.Secondary"
+                style="@style/Widget.Material3.TabLayout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="48dp"
@@ -47,8 +48,10 @@
                 app:tabIndicatorColor="?attr/colorPrimary"
                 app:tabIndicatorFullWidth="false"
                 app:tabIndicatorHeight="2.5dp"
-                app:tabInlineLabel="true"
+                app:tabInlineLabel="false"
                 app:tabMode="fixed"
+                app:tabPaddingEnd="8dp"
+                app:tabPaddingStart="8dp"
                 app:tabSelectedTextColor="?attr/colorPrimary"
                 app:tabTextAppearance="@style/Widget.TaskManager.TabTextAppearance"
                 app:tabTextColor="?attr/colorOnSurfaceVariant">
@@ -145,7 +148,6 @@
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="?attr/colorSurfaceContainerLow"
-        android:fitsSystemWindows="true"
         app:headerLayout="@layout/nav_header"
         app:itemHorizontalPadding="16dp"
         app:itemIconPadding="14dp"

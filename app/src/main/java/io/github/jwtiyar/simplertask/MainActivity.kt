@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -18,8 +17,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -63,16 +62,15 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            Snackbar.make(binding.root, getString(R.string.notification_permission_granted), Snackbar.LENGTH_SHORT).show()
+            Snackbar.make(binding.mainContent, getString(R.string.notification_permission_granted), Snackbar.LENGTH_SHORT).show()
         } else {
-            Snackbar.make(binding.root, getString(R.string.notification_permission_denied), Snackbar.LENGTH_LONG).show()
+            Snackbar.make(binding.mainContent, getString(R.string.notification_permission_denied), Snackbar.LENGTH_LONG).show()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -85,15 +83,14 @@ class MainActivity : AppCompatActivity() {
         navigationDelegate.attach(this, binding)
         searchDelegate.attach(this, binding)
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+        val baseFabBottomMarginPx = (16 * resources.displayMetrics.density).toInt()
+        val baseSearchBottomPadding = binding.searchRecyclerView.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.mainContent) { _, insets ->
             val systemBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            val density = resources.displayMetrics.density
-            val baseFabBottomMarginPx = (16 * density).toInt()
-
-            (binding.topAppBar.parent as? View)?.setPadding(0, systemBars.top, 0, 0)
-            binding.topAppBar.setPadding(0, 0, 0, 0)
+            binding.appBarLayout.updatePadding(top = systemBars.top)
+            binding.searchRecyclerView.updatePadding(bottom = baseSearchBottomPadding + systemBars.bottom)
 
             val fabLp = binding.fabAddTask.layoutParams as? ViewGroup.MarginLayoutParams
             fabLp?.let { lp ->
@@ -103,7 +100,18 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        binding.fabAddTask.post { binding.root.requestApplyInsets() }
+        val navHeader = binding.navigationView.getHeaderView(0)
+        val baseHeaderTopPadding = navHeader?.paddingTop ?: 0
+        ViewCompat.setOnApplyWindowInsetsListener(binding.navigationView) { view, insets ->
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            navHeader?.updatePadding(top = baseHeaderTopPadding + systemBars.top)
+            view.updatePadding(bottom = systemBars.bottom)
+            insets
+        }
+
+        binding.fabAddTask.post { ViewCompat.requestApplyInsets(binding.root) }
 
         observeViewModel()
 
@@ -148,7 +156,7 @@ class MainActivity : AppCompatActivity() {
                                 Toast.makeText(this@MainActivity, event.message, Toast.LENGTH_SHORT).show()
                             }
                             is UiEvent.ShowSnackbar -> {
-                                val sb = Snackbar.make(binding.root, event.message, Snackbar.LENGTH_LONG)
+                                val sb = Snackbar.make(binding.mainContent, event.message, Snackbar.LENGTH_LONG)
                                 if (event.actionLabel != null && event.action != null) {
                                     sb.setAction(event.actionLabel) { event.action.invoke() }
                                 }

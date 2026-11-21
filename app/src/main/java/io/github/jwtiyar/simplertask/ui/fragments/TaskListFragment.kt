@@ -5,6 +5,9 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
@@ -98,6 +101,17 @@ class TaskListFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val baseRecyclerBottom = binding.recyclerView.paddingBottom
+        val baseEmptyBottom = binding.emptyStateView.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            binding.recyclerView.updatePadding(bottom = baseRecyclerBottom + systemBars.bottom)
+            binding.emptyStateView.updatePadding(bottom = baseEmptyBottom + systemBars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(view)
         setupRecyclerView()
         observeViewModel()
     }
@@ -159,8 +173,9 @@ class TaskListFragment : Fragment() {
         }
     }
 
-    private fun dateBucketFor(dueDateMillis: Long?, today: LocalDate): DateBucket {
+    private fun dateBucketFor(dueDateMillis: Long?, today: LocalDate, nowMillis: Long): DateBucket {
         if (dueDateMillis == null) return DateBucket.ANYTIME
+        if (dueDateMillis < nowMillis) return DateBucket.OVERDUE
         val dueDate = Instant.ofEpochMilli(dueDateMillis).atZone(ZoneId.systemDefault()).toLocalDate()
         return when {
             dueDate.isBefore(today) -> DateBucket.OVERDUE
@@ -180,11 +195,12 @@ class TaskListFragment : Fragment() {
             return entries
         }
         val today = LocalDate.now()
+        val nowMillis = System.currentTimeMillis()
         return entries.insertSeparators { before: TaskListItem?, after: TaskListItem? ->
             val afterEntry = after as? TaskListItem.Entry ?: return@insertSeparators null
             val beforeEntry = before as? TaskListItem.Entry
-            val afterBucket = dateBucketFor(afterEntry.task.dueDateMillis, today)
-            val beforeBucket = beforeEntry?.let { dateBucketFor(it.task.dueDateMillis, today) }
+            val afterBucket = dateBucketFor(afterEntry.task.dueDateMillis, today, nowMillis)
+            val beforeBucket = beforeEntry?.let { dateBucketFor(it.task.dueDateMillis, today, nowMillis) }
             if (beforeBucket != afterBucket) {
                 TaskListItem.Header(
                     id = "header_${afterBucket.name}",

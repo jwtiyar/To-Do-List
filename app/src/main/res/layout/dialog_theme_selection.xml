@@ -17,7 +17,8 @@
         <com.google.android.material.radiobutton.MaterialRadioButton
             android:id="@+id/radioLight"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/theme_light"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textColor="?attr/colorOnSurface" />
@@ -25,7 +26,8 @@
         <com.google.android.material.radiobutton.MaterialRadioButton
             android:id="@+id/radioDark"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/theme_dark"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textColor="?attr/colorOnSurface" />
@@ -33,7 +35,8 @@
         <com.google.android.material.radiobutton.MaterialRadioButton
             android:id="@+id/radioSystem"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/theme_system_default"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textColor="?attr/colorOnSurface" />

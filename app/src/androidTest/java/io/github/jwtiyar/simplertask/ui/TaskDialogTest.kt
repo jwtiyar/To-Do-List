@@ -1,22 +1,44 @@
 package io.github.jwtiyar.simplertask.ui
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
+import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.action.ViewActions.typeText
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jwtiyar.simplertask.MainActivity
 import io.github.jwtiyar.simplertask.R
+import io.github.jwtiyar.simplertask.data.local.TaskDatabase
+import kotlinx.coroutines.runBlocking
+import org.hamcrest.Matchers.not
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TaskDialogTest {
 
+    private val clearTasksRule = object : ExternalResource() {
+        override fun before() {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            runBlocking {
+                TaskDatabase.getDatabase(context).taskDao().clearAllTasks()
+            }
+        }
+    }
+
+    private val activityRule = ActivityScenarioRule(MainActivity::class.java)
+
     @get:Rule
-    val activityRule = ActivityScenarioRule(MainActivity::class.java)
+    val ruleChain: RuleChain = RuleChain.outerRule(clearTasksRule).around(activityRule)
 
     @Test
     fun fab_clickOpensAddTaskDialog() {
@@ -90,7 +112,59 @@ class TaskDialogTest {
     fun dialog_defaultPriorityIsMedium() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
         onView(ViewMatchers.withId(R.id.chipMedium))
-            .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
+            .check(matches(ViewMatchers.isChecked()))
+    }
+
+    @Test
+    fun quickDueTodayChip_enablesReminderAndPopulatesDateTime() {
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.chipDueToday)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.switchReminder))
+            .check(matches(ViewMatchers.isChecked()))
+        onView(ViewMatchers.withId(R.id.reminderDetailsLayout))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.isDisplayed()))
+        onView(ViewMatchers.withId(R.id.btnDatePicker))
+            .check(matches(not(ViewMatchers.withText(R.string.select_date))))
+    }
+
+    @Test
+    fun quickDueTomorrowChip_enablesReminderAndPopulatesDateTime() {
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.chipDueTomorrow)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.switchReminder))
+            .check(matches(ViewMatchers.isChecked()))
+        onView(ViewMatchers.withId(R.id.reminderDetailsLayout))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    @Test
+    fun pastReminderTime_showsValidationErrorAndKeepsDialogOpen() {
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(typeText("Past reminder check"), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.chipDueToday)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.btnDatePicker)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(com.google.android.material.R.id.mtrl_picker_header_toggle))
+            .perform(click())
+        onView(
+            ViewMatchers.isAssignableFrom(android.widget.EditText::class.java)
+        ).perform(replaceText("01/01/2020"), closeSoftKeyboard())
+        onView(ViewMatchers.withId(com.google.android.material.R.id.confirm_button))
+            .perform(click())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        onView(ViewMatchers.withId(R.id.reminderErrorText))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.isDisplayed()))
+            .check(matches(ViewMatchers.withText(R.string.reminder_time_past)))
+        onView(ViewMatchers.withId(R.id.dialogTitle))
+            .check(matches(ViewMatchers.isDisplayed()))
+        onView(ViewMatchers.withId(R.id.btnSaveTask))
+            .check(matches(ViewMatchers.isDisplayed()))
     }
 
     @Test

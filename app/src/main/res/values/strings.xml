@@ -72,6 +72,7 @@
     <string name="button_open_settings">Open Settings</string>
     
     <!-- Navigation drawer strings -->
+    <string name="navigation_drawer_open">Open navigation drawer</string>
     <string name="nav_all_tasks">All Tasks</string>
     <string name="nav_saved_tasks">Starred</string>
     <string name="nav_archive">Archive</string>

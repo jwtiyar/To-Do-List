@@ -116,6 +116,9 @@ android {
         viewBinding = true
         buildConfig = true
     }
+    testOptions {
+        animationsDisabled = true
+    }
     lint {
         abortOnError = true
     }

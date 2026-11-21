@@ -1,6 +1,7 @@
 package io.github.jwtiyar.simplertask.ui.dialogs
 
 import android.content.res.ColorStateList
+import android.graphics.Rect
 import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.LayoutInflater
@@ -20,6 +21,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.datepicker.MaterialDatePicker
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.timepicker.MaterialTimePicker
@@ -284,6 +286,15 @@ class TaskDialogManager @Inject constructor() {
             datePicker.show(activity.supportFragmentManager, "DATE_PICKER")
         }
 
+        fun scrollChildIntoView(target: View) {
+            scrollView?.post {
+                val rect = Rect()
+                target.getDrawingRect(rect)
+                scrollView.offsetDescendantRectToMyCoords(target, rect)
+                scrollView.smoothScrollTo(0, rect.bottom)
+            }
+        }
+
         switchReminder.setOnCheckedChangeListener { _, checked ->
             clearReminderError()
             reminderDetailsLayout.visibility = if (checked) View.VISIBLE else View.GONE
@@ -298,6 +309,7 @@ class TaskDialogManager @Inject constructor() {
                 updateDueDateMillis()
             }
             updateButtonTexts()
+            if (checked) scrollChildIntoView(reminderDetailsLayout)
         }
 
         chipDueToday.setOnClickListener {
@@ -314,6 +326,7 @@ class TaskDialogManager @Inject constructor() {
             updateDueDateMillis()
             updateButtonTexts()
             clearReminderError()
+            scrollChildIntoView(reminderDetailsLayout)
         }
 
         chipDueTomorrow.setOnClickListener {
@@ -325,6 +338,7 @@ class TaskDialogManager @Inject constructor() {
             updateDueDateMillis()
             updateButtonTexts()
             clearReminderError()
+            scrollChildIntoView(reminderDetailsLayout)
         }
 
         chipDuePick.setOnClickListener {
@@ -420,9 +434,7 @@ class TaskDialogManager @Inject constructor() {
             ) {
                 reminderErrorText.setText(R.string.reminder_time_past)
                 reminderErrorText.visibility = View.VISIBLE
-                scrollView?.post {
-                    scrollView.smoothScrollTo(0, reminderErrorText.bottom)
-                }
+                scrollChildIntoView(reminderErrorText)
                 return@setOnClickListener
             }
 
