@@ -1,13 +1,16 @@
 package io.github.jwtiyar.simplertask.ui
 
+import android.content.DialogInterface
 import android.net.Uri
-import android.text.InputType
-import android.widget.EditText
-import android.widget.LinearLayout
-import androidx.appcompat.app.AlertDialog
+import android.view.LayoutInflater
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import dagger.hilt.android.scopes.ActivityScoped
 import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.backup.BackupManager
@@ -108,7 +111,7 @@ class MainActivityBackupDelegate @Inject constructor(
         )
         var selectedOption = 0
 
-        AlertDialog.Builder(currentActivity)
+        MaterialAlertDialogBuilder(currentActivity)
             .setTitle(currentActivity.getString(R.string.dialog_import_title))
             .setMessage(
                 if (metadata.isEncrypted) {
@@ -151,47 +154,42 @@ class MainActivityBackupDelegate @Inject constructor(
     ) {
         val currentActivity = activity ?: return
 
-        val container = LinearLayout(currentActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            val padding = (16 * resources.displayMetrics.density).toInt()
-            setPadding(padding, padding, padding, 0)
+        val dialogView = LayoutInflater.from(currentActivity).inflate(R.layout.dialog_backup_password, null)
+        val passwordInputLayout = dialogView.findViewById<TextInputLayout>(R.id.passwordInputLayout)
+        val passwordInput = dialogView.findViewById<TextInputEditText>(R.id.editBackupPassword)
+        val confirmInputLayout = dialogView.findViewById<TextInputLayout>(R.id.confirmPasswordInputLayout)
+        val confirmInput = dialogView.findViewById<TextInputEditText>(R.id.editBackupConfirmPassword)
+
+        confirmInputLayout.visibility = if (requireConfirmation) View.VISIBLE else View.GONE
+
+        passwordInput.doAfterTextChanged {
+            passwordInputLayout.error = null
+        }
+        confirmInput.doAfterTextChanged {
+            confirmInputLayout.error = null
         }
 
-        val passwordInput = EditText(currentActivity).apply {
-            hint = currentActivity.getString(R.string.backup_password_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-
-        container.addView(passwordInput)
-
-        val confirmInput = if (requireConfirmation) {
-            EditText(currentActivity).apply {
-                hint = currentActivity.getString(R.string.backup_confirm_password_hint)
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            }.also { container.addView(it) }
-        } else {
-            null
-        }
-
-        val dialog = AlertDialog.Builder(currentActivity)
+        val dialog = MaterialAlertDialogBuilder(currentActivity)
             .setTitle(title)
-            .setView(container)
+            .setView(dialogView)
             .setPositiveButton(currentActivity.getString(R.string.button_ok), null)
             .setNegativeButton(currentActivity.getString(R.string.cancel), null)
             .create()
 
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val password = passwordInput.text?.toString().orEmpty()
-                val confirm = confirmInput?.text?.toString().orEmpty()
+                val confirm = confirmInput.text?.toString().orEmpty()
 
                 when {
                     password.isBlank() -> {
-                        passwordInput.error = currentActivity.getString(R.string.error_backup_password_empty)
+                        passwordInputLayout.error = currentActivity.getString(R.string.error_backup_password_empty)
+                        passwordInput.requestFocus()
                     }
 
                     requireConfirmation && password != confirm -> {
-                        confirmInput?.error = currentActivity.getString(R.string.error_backup_password_mismatch)
+                        confirmInputLayout.error = currentActivity.getString(R.string.error_backup_password_mismatch)
+                        confirmInput.requestFocus()
                     }
 
                     else -> {
