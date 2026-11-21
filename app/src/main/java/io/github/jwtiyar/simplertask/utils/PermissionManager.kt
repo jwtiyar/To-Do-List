@@ -7,8 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.scopes.ActivityScoped
 import io.github.jwtiyar.simplertask.R
@@ -41,7 +41,7 @@ class PermissionManager @Inject constructor() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val alarmManager = currentActivity.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             if (!alarmManager.canScheduleExactAlarms()) {
-                AlertDialog.Builder(currentActivity)
+                MaterialAlertDialogBuilder(currentActivity)
                     .setTitle(currentActivity.getString(R.string.exact_alarm_permission_title))
                     .setMessage(currentActivity.getString(R.string.exact_alarm_permission_message))
                     .setPositiveButton(currentActivity.getString(R.string.button_open_settings)) { _, _ ->
