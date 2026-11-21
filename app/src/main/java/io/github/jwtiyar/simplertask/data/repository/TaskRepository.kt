@@ -102,7 +102,10 @@ class TaskRepository @Inject constructor(
     suspend fun getCategoryById(id: Int): io.github.jwtiyar.simplertask.data.local.entity.Category? = categoryDao.getCategoryById(id)
     suspend fun insertCategory(category: io.github.jwtiyar.simplertask.data.local.entity.Category): Long = categoryDao.insertCategory(category)
     suspend fun updateCategory(category: io.github.jwtiyar.simplertask.data.local.entity.Category) = categoryDao.updateCategory(category)
-    suspend fun deleteCategory(category: io.github.jwtiyar.simplertask.data.local.entity.Category) = categoryDao.deleteCategory(category)
+    suspend fun deleteCategory(category: io.github.jwtiyar.simplertask.data.local.entity.Category) = withContext(Dispatchers.IO) {
+        taskDao.clearCategoryFromTasks(category.id)
+        categoryDao.deleteCategory(category)
+    }
     suspend fun initializeDefaultCategories() {
         if (categoryDao.getCategoryCount() == 0) {
             categoryDao.insertCategories(io.github.jwtiyar.simplertask.data.local.entity.Category.DEFAULT_CATEGORIES)

@@ -163,6 +163,9 @@ interface TaskDao {
     @Query("UPDATE task SET categoryId = NULL")
     suspend fun clearTaskCategoryReferences()
 
+    @Query("UPDATE task SET categoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun clearCategoryFromTasks(categoryId: Int)
+
     // For backup operations only - loads all tasks (use sparingly)
     @Query("SELECT * FROM task ORDER BY id DESC")
     suspend fun getAllTasksForBackup(): List<Task>

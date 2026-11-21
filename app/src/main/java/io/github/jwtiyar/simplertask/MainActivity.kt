@@ -1,16 +1,21 @@
 package io.github.jwtiyar.simplertask
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -33,6 +38,8 @@ import io.github.jwtiyar.simplertask.utils.PermissionManager
 import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -40,7 +47,7 @@ import javax.inject.Inject
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
-    
+
     @Inject lateinit var notificationHelper: NotificationHelper
     @Inject lateinit var backupManager: BackupManager
     @Inject lateinit var dialogManager: TaskDialogManager
@@ -52,11 +59,6 @@ class MainActivity : AppCompatActivity() {
 
     private val taskViewModel: TaskViewModel by viewModels()
 
-    companion object {
-        private const val REQUEST_CODE_POST_NOTIFICATIONS = 1001
-    }
-
-    // Modern permission launcher using ActivityResultContracts
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -76,7 +78,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         setSupportActionBar(binding.topAppBar)
 
-        // Attach Activity/Binding context to ActivityScoped delegates
         dialogManager.attach(this)
         permissionManager.attach(this)
         backupDelegate.attach(this)
@@ -84,19 +85,17 @@ class MainActivity : AppCompatActivity() {
         navigationDelegate.attach(this, binding)
         searchDelegate.attach(this, binding)
 
-        // Apply window insets
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val systemBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             val density = resources.displayMetrics.density
-            val baseFabBottomMarginDp = 16
-            val baseFabBottomMarginPx = (baseFabBottomMarginDp * density).toInt()
+            val baseFabBottomMarginPx = (16 * density).toInt()
 
             (binding.topAppBar.parent as? View)?.setPadding(0, systemBars.top, 0, 0)
             binding.topAppBar.setPadding(0, 0, 0, 0)
 
-            val fabLp = (binding.fabAddTask.layoutParams as? android.view.ViewGroup.MarginLayoutParams)
+            val fabLp = binding.fabAddTask.layoutParams as? ViewGroup.MarginLayoutParams
             fabLp?.let { lp ->
                 lp.bottomMargin = systemBars.bottom + baseFabBottomMarginPx
                 binding.fabAddTask.layoutParams = lp
@@ -108,7 +107,6 @@ class MainActivity : AppCompatActivity() {
 
         observeViewModel()
 
-        // Setup UI through delegates
         uiDelegate.setupViewPager()
         uiDelegate.setupButtons()
         uiDelegate.setupSearchBar()
@@ -116,6 +114,23 @@ class MainActivity : AppCompatActivity() {
         searchDelegate.observeSearchResults()
         setupBackPressHandler()
         uiDelegate.restoreDraft(savedInstanceState)
+        if (savedInstanceState == null) {
+            handleDeepLinkIntent(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLinkIntent(intent)
+    }
+
+    private fun handleDeepLinkIntent(intent: Intent?) {
+        val taskId = intent?.getIntExtra("task_id", -1) ?: -1
+        if (taskId > 0) {
+            intent?.removeExtra("task_id")
+            uiDelegate.openTaskById(taskId)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -130,7 +145,7 @@ class MainActivity : AppCompatActivity() {
                     taskViewModel.events.collect { event ->
                         when (event) {
                             is UiEvent.ShowToast -> {
-                                android.widget.Toast.makeText(this@MainActivity, event.message, android.widget.Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, event.message, Toast.LENGTH_SHORT).show()
                             }
                             is UiEvent.ShowSnackbar -> {
                                 val sb = Snackbar.make(binding.root, event.message, Snackbar.LENGTH_LONG)
@@ -139,20 +154,26 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 sb.show()
                             }
-                            is UiEvent.RefreshList -> {}
+                            is UiEvent.RefreshList -> Unit
                         }
                     }
+                }
+                launch {
+                    taskViewModel.completedCount
+                        .map { it > 0 }
+                        .distinctUntilChanged()
+                        .collect { invalidateOptionsMenu() }
                 }
             }
         }
     }
 
     /**
-     * Request notification permission using modern ActivityResultContracts API
+     * Request notification permission using modern ActivityResultContracts API.
      */
     fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (androidx.core.content.ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -170,6 +191,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         menu.findItem(R.id.action_clear_completed)?.isVisible = uiDelegate.isCompletedView()
+        menu.findItem(R.id.action_reset_tasks)?.isVisible = taskViewModel.completedCount.value > 0
         val selected = when (taskViewModel.uiState.value.sortBy) {
             TaskViewModel.SortBy.DATE -> R.id.sort_by_date
             TaskViewModel.SortBy.NAME -> R.id.sort_by_name
@@ -180,16 +202,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        R.id.sort_by_date -> { taskViewModel.updateSortBy(TaskViewModel.SortBy.DATE); item.isChecked = true; true }
-        R.id.sort_by_name -> { taskViewModel.updateSortBy(TaskViewModel.SortBy.NAME); item.isChecked = true; true }
-        R.id.sort_by_priority -> { taskViewModel.updateSortBy(TaskViewModel.SortBy.PRIORITY); item.isChecked = true; true }
-        R.id.action_clear_completed -> { uiDelegate.confirmClearCompleted(); true }
-        R.id.action_reset_tasks -> { uiDelegate.confirmResetTasks(); true }
-        R.id.action_theme -> { navigationDelegate.showThemeSelectionDialog(); true }
-        R.id.action_notification_settings -> { navigationDelegate.handleNotificationSettings(); true }
-        R.id.action_about -> { navigationDelegate.showAboutDialog(); true }
-        R.id.action_export_backup -> { navigationDelegate.startExportBackup(); true }
-        R.id.action_import_backup -> { navigationDelegate.startImportBackup(); true }
+        R.id.action_search -> {
+            binding.searchView.show()
+            true
+        }
+        R.id.sort_by_date -> {
+            taskViewModel.updateSortBy(TaskViewModel.SortBy.DATE)
+            item.isChecked = true
+            true
+        }
+        R.id.sort_by_name -> {
+            taskViewModel.updateSortBy(TaskViewModel.SortBy.NAME)
+            item.isChecked = true
+            true
+        }
+        R.id.sort_by_priority -> {
+            taskViewModel.updateSortBy(TaskViewModel.SortBy.PRIORITY)
+            item.isChecked = true
+            true
+        }
+        R.id.action_clear_completed -> {
+            uiDelegate.confirmClearCompleted()
+            true
+        }
+        R.id.action_reset_tasks -> {
+            uiDelegate.confirmResetTasks()
+            true
+        }
         else -> super.onOptionsItemSelected(item)
     }
 

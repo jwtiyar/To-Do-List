@@ -137,7 +137,9 @@ class NotificationHelper @Inject constructor(
     }
     
     fun showNotification(taskId: Int, title: String, description: String, priority: String = "MEDIUM") {
-        val openAppIntent = Intent(context, MainActivity::class.java)
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            putExtra("task_id", taskId)
+        }
         val openAppPendingIntent = PendingIntent.getActivity(
             context,
             taskId,
@@ -167,20 +169,27 @@ class NotificationHelper @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         
-        val (notificationPriority, priorityEmoji, vibrationPattern) = when (priority) {
-            "HIGH" -> Triple(NotificationCompat.PRIORITY_HIGH, "🔴 ", longArrayOf(0, 500, 100, 500, 100, 500))
-            "LOW" -> Triple(NotificationCompat.PRIORITY_LOW, "🟢 ", longArrayOf(0, 250))
-            else -> Triple(NotificationCompat.PRIORITY_DEFAULT, "🟡 ", longArrayOf(0, 250, 250, 250))
+        val (notificationPriority, priorityLabel, vibrationPattern) = when (priority) {
+            "HIGH" -> Triple(NotificationCompat.PRIORITY_HIGH, context.getString(R.string.priority_high), longArrayOf(0, 500, 100, 500, 100, 500))
+            "LOW" -> Triple(NotificationCompat.PRIORITY_LOW, context.getString(R.string.priority_low), longArrayOf(0, 250))
+            else -> Triple(NotificationCompat.PRIORITY_DEFAULT, context.getString(R.string.priority_medium), longArrayOf(0, 250, 250, 250))
         }
         
         val timeStr = timeFormatter.format(Instant.now())
+        val priorityLine = context.getString(R.string.notification_priority_line, priorityLabel)
+        val timeLine = context.getString(R.string.notification_time_line, timeStr)
+        val expandedText = if (description.isNotBlank()) {
+            "$description\n\n$priorityLine\n$timeLine"
+        } else {
+            "$priorityLine\n$timeLine"
+        }
         
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setContentTitle("$priorityEmoji$title")
+            .setContentTitle(title)
             .setContentText(description)
             .setStyle(NotificationCompat.BigTextStyle()
-                .bigText("$description\n\nPriority: $priority\nTime: $timeStr")
-                .setBigContentTitle("$priorityEmoji$title")
+                .bigText(expandedText)
+                .setBigContentTitle(title)
                 .setSummaryText(context.getString(R.string.app_name)))
             .setSmallIcon(R.drawable.ic_notification_reminder)
             .setPriority(notificationPriority)

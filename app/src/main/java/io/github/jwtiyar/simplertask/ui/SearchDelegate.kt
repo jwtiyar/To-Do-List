@@ -4,9 +4,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.paging.map
 import dagger.hilt.android.scopes.ActivityScoped
 import io.github.jwtiyar.simplertask.MainActivity
 import io.github.jwtiyar.simplertask.databinding.ActivityMainBinding
+import io.github.jwtiyar.simplertask.ui.adapters.TaskListItem
 import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -34,7 +36,7 @@ class SearchDelegate @Inject constructor(
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.pagedSearchResults.collectLatest { pagingData ->
-                    uiDelegate.searchAdapter.submitData(pagingData)
+                    uiDelegate.searchAdapter.submitData(pagingData.map { TaskListItem.Entry(it) })
                 }
             }
         }

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.entity.Task
 import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
@@ -154,13 +155,13 @@ class TaskViewModel @Inject constructor(
         onTaskInserted: ((Task) -> Unit)? = null
     ) {
         launchWithError(
-            onError = { postSnackbar("Failed to add task: ${it.message}") }
+            onError = { postSnackbar(errorText(R.string.error_add_task_detail, it)) }
         ) {
             val task = Task(title = title, description = description, priority = priority, dueDateMillis = dueDateMillis, categoryId = categoryId)
             val insertedTask = taskLifecycle.create(task)
 
             onTaskInserted?.invoke(insertedTask)
-            postToast("Task added successfully!")
+            postToast(application.getString(R.string.task_added_toast))
         }
     }
 
@@ -169,7 +170,7 @@ class TaskViewModel @Inject constructor(
      */
     fun insertTask(task: Task) {
         launchWithError(
-            onError = { postSnackbar("Failed to restore task: ${it.message}") }
+            onError = { postSnackbar(errorText(R.string.error_restore_task_detail, it)) }
         ) {
             taskLifecycle.restore(task)
         }
@@ -190,7 +191,7 @@ class TaskViewModel @Inject constructor(
         onTaskInserted: ((Task) -> Unit)? = null
     ) {
         launchWithError(
-            onError = { postSnackbar("Failed to add recurring task: ${it.message}") }
+            onError = { postSnackbar(errorText(R.string.error_add_task_detail, it)) }
         ) {
             val task = Task(
                 title = title,
@@ -205,16 +206,17 @@ class TaskViewModel @Inject constructor(
             val insertedTask = taskLifecycle.create(task)
 
             onTaskInserted?.invoke(insertedTask)
-            postToast("Recurring task added successfully!")
+            postToast(application.getString(R.string.recurring_task_added_toast))
         }
     }
 
     suspend fun createTask(task: Task): Boolean = try {
         taskLifecycle.create(task)
-        postToast("Task added successfully!")
+        val msgRes = if (task.isRecurring()) R.string.recurring_task_added_toast else R.string.task_added_toast
+        postToast(application.getString(msgRes))
         true
     } catch (e: Exception) {
-        postSnackbar("Failed to add task: ${e.message}")
+        postSnackbar(errorText(R.string.error_add_task_detail, e))
         false
     }
 
@@ -222,7 +224,7 @@ class TaskViewModel @Inject constructor(
         taskLifecycle.update(task)
         true
     } catch (e: Exception) {
-        postSnackbar("Failed to update task: ${e.message}")
+        postSnackbar(errorText(R.string.error_update_task_detail, e))
         false
     }
     
@@ -230,7 +232,7 @@ class TaskViewModel @Inject constructor(
      * Update an existing task
      */
     fun updateTask(task: Task) {
-        launchWithError({ postSnackbar("Failed to update task: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_update_task_detail, it)) }) {
             taskLifecycle.update(task)
         }
     }
@@ -239,14 +241,14 @@ class TaskViewModel @Inject constructor(
      * Set task completion status explicitly
      */
     fun setTaskCompletion(task: Task, isCompleted: Boolean) {
-        launchWithError({ postSnackbar("Failed to update task: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_update_task_detail, it)) }) {
             if (isCompleted) taskLifecycle.update(task.copy(isCompleted = true))
             else taskLifecycle.reopen(task.id.toLong())
         }
     }
 
     fun undoCompletion(task: Task, nextTaskId: Long?) {
-        launchWithError({ postSnackbar("Failed to undo completion: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_undo_completion_detail, it)) }) {
             taskLifecycle.undoCompletion(task.id.toLong(), nextTaskId)
         }
     }
@@ -261,11 +263,11 @@ class TaskViewModel @Inject constructor(
                 null
             } else {
                 val nextTaskId = taskLifecycle.complete(task.id.toLong())
-                if (nextTaskId != null) postToast("Task completed! Next occurrence created.")
+                if (nextTaskId != null) postToast(application.getString(R.string.next_occurrence_created))
                 nextTaskId
             }
         } catch (e: Exception) {
-            postSnackbar("Failed to update task: ${e.message}")
+            postSnackbar(errorText(R.string.error_update_task_detail, e))
             null
         }
     }
@@ -283,7 +285,7 @@ class TaskViewModel @Inject constructor(
      * Toggle task saved status
      */
     fun toggleTaskSaved(task: Task) {
-        launchWithError({ postSnackbar("Failed to save/unsave task: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_save_task_detail, it)) }) {
             repository.toggleTaskSaved(task)
             refreshWidgets()
         }
@@ -293,7 +295,7 @@ class TaskViewModel @Inject constructor(
      * Archive or unarchive a task
      */
     fun toggleTaskArchived(task: Task) {
-        launchWithError({ postSnackbar("Failed to archive/unarchive task: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_archive_task_detail, it)) }) {
             taskLifecycle.update(task.copy(isArchived = !task.isArchived, isSaved = if (task.isArchived) task.isSaved else false))
         }
     }
@@ -302,7 +304,7 @@ class TaskViewModel @Inject constructor(
      * Delete a task
      */
     fun deleteTask(task: Task) {
-        launchWithError({ postSnackbar("Failed to delete task: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_delete_task_detail, it)) }) {
             taskLifecycle.delete(task.id.toLong())
         }
     }
@@ -311,7 +313,7 @@ class TaskViewModel @Inject constructor(
         taskLifecycle.delete(task.id.toLong())
         true
     } catch (e: Exception) {
-        postSnackbar("Failed to delete task: ${e.message}")
+        postSnackbar(errorText(R.string.error_delete_task_detail, e))
         false
     }
 
@@ -319,9 +321,9 @@ class TaskViewModel @Inject constructor(
      * Clear all completed tasks
      */
     fun clearCompletedTasks() {
-        launchWithError({ postSnackbar("Failed to clear completed tasks: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_clear_completed_detail, it)) }) {
             taskLifecycle.clearCompleted()
-            postToast("Completed tasks cleared")
+            postToast(application.getString(R.string.completed_tasks_cleared))
         }
     }
 
@@ -329,9 +331,9 @@ class TaskViewModel @Inject constructor(
      * Reset all tasks to pending
      */
     fun resetAllTasks() {
-        launchWithError({ postSnackbar("Failed to reset tasks: ${it.message}") }) {
+        launchWithError({ postSnackbar(errorText(R.string.error_reset_tasks_detail, it)) }) {
             taskLifecycle.resetCompleted()
-            postToast("All tasks marked pending")
+            postToast(application.getString(R.string.all_tasks_marked_pending))
         }
     }
     
@@ -356,7 +358,9 @@ class TaskViewModel @Inject constructor(
 
     suspend fun createCategory(name: String, color: Int): Long {
         val category = io.github.jwtiyar.simplertask.data.local.entity.Category(name = name, color = color)
-        return repository.insertCategory(category)
+        val id = repository.insertCategory(category)
+        postToast(application.getString(R.string.category_added))
+        return id
     }
 
     suspend fun updateCategory(category: io.github.jwtiyar.simplertask.data.local.entity.Category) {
@@ -365,7 +369,11 @@ class TaskViewModel @Inject constructor(
 
     suspend fun deleteCategory(category: io.github.jwtiyar.simplertask.data.local.entity.Category) {
         repository.deleteCategory(category)
+        postToast(application.getString(R.string.category_deleted))
     }
+
+    private fun errorText(resId: Int, error: Throwable): String =
+        application.getString(resId, error.message ?: application.getString(R.string.unknown))
 
     fun getCategoryById(id: Int): io.github.jwtiyar.simplertask.data.local.entity.Category? {
         return categories.value.find { it.id == id }
@@ -410,6 +418,6 @@ class TaskViewModel @Inject constructor(
         replaceExisting: Boolean = false
     ) {
         taskLifecycle.importBackup(data, replaceExisting)
-        postToast("Imported ${data.tasks.size} tasks")
+        postToast(application.getString(R.string.task_imported_count, data.tasks.size))
     }
 }

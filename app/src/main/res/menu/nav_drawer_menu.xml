@@ -1,21 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <group android:checkableBehavior="single">
+    <group
+        android:id="@+id/nav_group_views"
+        android:checkableBehavior="single">
         <item
             android:id="@+id/nav_all_tasks"
-            android:title="@string/nav_all_tasks"
-            android:icon="@drawable/ic_menu_all_tasks" />
+            android:icon="@drawable/ic_menu_all_tasks"
+            android:title="@string/nav_all_tasks" />
         <item
             android:id="@+id/nav_saved_tasks"
-            android:title="@string/nav_saved_tasks"
-            android:icon="@drawable/ic_menu_saved_tasks" />
-        <item
-            android:id="@+id/nav_archive"
-            android:title="@string/nav_archive"
-            android:icon="@drawable/ic_menu_archive" />
+            android:icon="@drawable/ic_star_border_24dp"
+            android:title="@string/nav_saved_tasks" />
         <item
             android:id="@+id/nav_recurring"
-            android:title="@string/nav_recurring_tasks"
-            android:icon="@drawable/ic_repeat_24dp" />
+            android:icon="@drawable/ic_repeat_24dp"
+            android:title="@string/nav_recurring_tasks" />
+        <item
+            android:id="@+id/nav_archive"
+            android:icon="@drawable/ic_menu_archive"
+            android:title="@string/nav_archive" />
+    </group>
+
+    <item
+        android:id="@+id/nav_categories_section"
+        android:title="@string/nav_section_categories">
+        <menu>
+            <item
+                android:id="@+id/nav_manage_categories"
+                android:checkable="false"
+                android:icon="@drawable/ic_label_24dp"
+                android:title="@string/nav_manage_categories" />
+        </menu>
+    </item>
+
+    <group android:id="@+id/nav_group_settings">
+        <item
+            android:id="@+id/nav_settings"
+            android:checkable="false"
+            android:icon="@drawable/ic_settings_24dp"
+            android:title="@string/menu_settings" />
     </group>
 </menu>
