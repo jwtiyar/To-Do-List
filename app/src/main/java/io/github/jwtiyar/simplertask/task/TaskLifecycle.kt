@@ -20,8 +20,9 @@ class TaskLifecycle @Inject constructor(
 ) {
     suspend fun backupData(): BackupManager.BackupData = database.withTransaction {
         BackupManager.BackupData(
-            database.taskDao().getAllTasksForBackup(),
-            database.categoryDao().getAllCategoriesForBackup()
+            tasks = database.taskDao().getAllTasksForBackup(),
+            categories = database.categoryDao().getAllCategoriesForBackup(),
+            includesCategories = true
         )
     }
 
@@ -129,14 +130,14 @@ class TaskLifecycle @Inject constructor(
     }
 
     suspend fun clearCompleted() {
-        val completed = repository.getAllTasksForBackup().filter { it.isCompleted }
+        val completed = repository.getAllTasksForBackup().filter { it.isCompleted && !it.isArchived }
         repository.deleteCompletedTasks()
         completed.forEach(reminders::cancelNotification)
         TaskWidgetProvider.updateAllWidgets(context)
     }
 
     suspend fun resetCompleted() {
-        val completed = repository.getAllTasksForBackup().filter { it.isCompleted }
+        val completed = repository.getAllTasksForBackup().filter { it.isCompleted && !it.isArchived }
         repository.resetAllTasksToPending()
         completed.forEach { reminders.scheduleNotification(it.copy(isCompleted = false)) }
         TaskWidgetProvider.updateAllWidgets(context)

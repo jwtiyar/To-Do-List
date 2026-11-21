@@ -20,10 +20,7 @@ import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.GravityCompat
@@ -44,7 +41,6 @@ import io.github.jwtiyar.simplertask.SettingsActivity
 import io.github.jwtiyar.simplertask.data.local.entity.Category
 import io.github.jwtiyar.simplertask.databinding.ActivityMainBinding
 import io.github.jwtiyar.simplertask.databinding.ItemCategoryManageBinding
-import io.github.jwtiyar.simplertask.service.NotificationHelper
 import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -57,16 +53,11 @@ import javax.inject.Inject
  */
 @ActivityScoped
 class NavigationDelegate @Inject constructor(
-    private val backupDelegate: MainActivityBackupDelegate,
-    private val notificationHelper: NotificationHelper,
     private val uiDelegate: MainUiDelegate
 ) {
     private var activity: MainActivity? = null
     private var binding: ActivityMainBinding? = null
     private lateinit var viewModel: TaskViewModel
-
-    private var exportBackupLauncher: ActivityResultLauncher<String>? = null
-    private var importBackupLauncher: ActivityResultLauncher<Array<String>>? = null
 
     private val categoryMenuIds = mutableMapOf<Int, Int>()
 
@@ -89,18 +80,6 @@ class NavigationDelegate @Inject constructor(
         this.activity = activity
         this.binding = binding
         this.viewModel = ViewModelProvider(activity)[TaskViewModel::class.java]
-
-        exportBackupLauncher = activity.registerForActivityResult(
-            ActivityResultContracts.CreateDocument("application/json")
-        ) { uri ->
-            uri?.let { backupDelegate.exportBackupToUri(it) }
-        }
-
-        importBackupLauncher = activity.registerForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            uri?.let { backupDelegate.importBackupFromUri(it) }
-        }
     }
 
     fun setupNavigationDrawer() {
@@ -422,6 +401,14 @@ class NavigationDelegate @Inject constructor(
                     nameEditText.requestFocus()
                     return@setOnClickListener
                 }
+                val reservedNone = currentActivity.getString(R.string.no_category)
+                val exists = name.equals(reservedNone, ignoreCase = true) ||
+                    viewModel.categories.value.any { it.name.equals(name, ignoreCase = true) }
+                if (exists) {
+                    inputLayout.error = currentActivity.getString(R.string.category_name_exists)
+                    nameEditText.requestFocus()
+                    return@setOnClickListener
+                }
                 currentActivity.lifecycleScope.launch {
                     viewModel.createCategory(name, selectedColor)
                     dialog.dismiss()
@@ -429,36 +416,6 @@ class NavigationDelegate @Inject constructor(
             }
         }
         dialog.show()
-    }
-
-    fun showThemeSelectionDialog() {
-        val currentActivity = activity ?: return
-        SettingsDialogs.showThemeSelectionDialog(currentActivity) { selectedMode ->
-            val msgRes = when (selectedMode) {
-                AppCompatDelegate.MODE_NIGHT_NO -> R.string.theme_light
-                AppCompatDelegate.MODE_NIGHT_YES -> R.string.theme_dark
-                else -> R.string.theme_system_default
-            }
-            viewModel.postToast(currentActivity.getString(msgRes))
-        }
-    }
-
-    fun showAboutDialog() {
-        val currentActivity = activity ?: return
-        SettingsDialogs.showAboutDialog(currentActivity)
-    }
-
-    fun startExportBackup() {
-        val filename = backupDelegate.generateBackupFilename()
-        exportBackupLauncher?.launch(filename)
-    }
-
-    fun startImportBackup() {
-        importBackupLauncher?.launch(arrayOf("application/json", "text/plain"))
-    }
-
-    fun handleNotificationSettings() {
-        notificationHelper.openNotificationSettings()
     }
 
     private class CategoriesManageAdapter(

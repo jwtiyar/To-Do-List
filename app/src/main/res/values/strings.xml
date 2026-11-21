@@ -82,6 +82,7 @@
     <string name="add_category">Add category</string>
     <string name="category_name_hint">Category name</string>
     <string name="category_name_required">Enter a category name</string>
+    <string name="category_name_exists">Category already exists</string>
     <string name="category_color_label">Color</string>
     <string name="delete_category_confirm">Delete category "%1$s"? Tasks in this category will remain uncategorized.</string>
     <string name="category_added">Category added</string>

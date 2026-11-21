@@ -5,6 +5,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -259,7 +260,7 @@ class MainUiDelegate @Inject constructor(
                         TaskAction.UNSAVE -> R.string.task_unsaved
                         TaskAction.ARCHIVE -> R.string.task_archived
                         TaskAction.UNARCHIVE -> R.string.task_unarchived
-                        TaskAction.DELETE -> R.string.delete
+                        TaskAction.DELETE -> R.string.task_deleted
                     }
                     viewModel.postToast(activity.getString(msgRes))
                 }
@@ -271,6 +272,12 @@ class MainUiDelegate @Inject constructor(
     fun openTaskById(taskId: Int) {
         if (taskId <= 0) return
         activity.intent?.removeExtra("task_id")
+        if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+            binding.drawerLayout.closeDrawer(GravityCompat.START)
+        }
+        if (binding.searchView.isShowing) {
+            binding.searchView.hide()
+        }
         if (dialogManager.isEditorOpen()) return
         activity.lifecycleScope.launch {
             val task = viewModel.getTaskForEditor(taskId) ?: return@launch

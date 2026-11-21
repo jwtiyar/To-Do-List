@@ -276,7 +276,7 @@ class TaskViewModel @Inject constructor(
      * Delete a task by ID
      */
     fun deleteTaskById(id: Long) {
-        viewModelScope.launch {
+        launchWithError({ postSnackbar(errorText(R.string.error_delete_task_detail, it)) }) {
             taskLifecycle.delete(id)
         }
     }
@@ -379,28 +379,6 @@ class TaskViewModel @Inject constructor(
         return categories.value.find { it.id == id }
     }
 
-    
-    /**
-     * Sort tasks based on criteria
-     *
-     * @param tasks The list of tasks to sort
-     * @param sortBy The sort criteria
-     * @return A sorted list of tasks
-     */
-    private fun sortTasks(tasks: List<Task>, sortBy: SortBy): List<Task> {
-        return when (sortBy) {
-            SortBy.DATE -> tasks.sortedByDescending { it.id }
-            SortBy.NAME -> tasks.sortedBy { it.title.lowercase() }
-            SortBy.PRIORITY -> tasks.sortedByDescending { 
-                when (it.priority) {
-                    Priority.HIGH -> 3
-                    Priority.MEDIUM -> 2
-                    Priority.LOW -> 1
-                }
-            }
-        }
-    }
-    
     /**
      * Export all tasks for backup
      */

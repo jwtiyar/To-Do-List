@@ -177,4 +177,50 @@ class TaskCompletionTest {
 
         assertEquals("Keep me", database.taskDao().getTaskById(existingId)?.title)
     }
+
+    @Test
+    fun clearAndResetCompletedPreserveArchivedTasks() = runBlocking {
+        val dao = database.taskDao()
+        val lifecycle = TaskLifecycle(
+            TaskRepository(dao, database.categoryDao()),
+            NotificationHelper(ApplicationProvider.getApplicationContext()),
+            ApplicationProvider.getApplicationContext(),
+            database
+        )
+        val completedId = dao.insertTask(Task(title = "Done pending", description = "", isCompleted = true, isArchived = false))
+        val archivedCompletedId = dao.insertTask(Task(title = "Archived done", description = "", isCompleted = true, isArchived = true))
+
+        lifecycle.resetCompleted()
+        assertEquals(false, dao.getTaskById(completedId)?.isCompleted)
+        assertEquals(true, dao.getTaskById(archivedCompletedId)?.isCompleted)
+
+        dao.updateTask(dao.getTaskById(completedId)!!.copy(isCompleted = true))
+        lifecycle.clearCompleted()
+        assertNull(dao.getTaskById(completedId))
+        assertNotNull(dao.getTaskById(archivedCompletedId))
+        assertEquals(true, dao.getTaskById(archivedCompletedId)?.isArchived)
+    }
+
+    @Test
+    fun backupDataIncludesCategoriesFlagAndWidgetOrdersByDueDate() = runBlocking {
+        val dao = database.taskDao()
+        database.categoryDao().insertCategory(Category(name = "Work", color = 0xFF1E88E5.toInt()))
+        dao.insertTask(Task(title = "Anytime", description = "", dueDateMillis = null))
+        dao.insertTask(Task(title = "Later", description = "", dueDateMillis = 2_000L))
+        dao.insertTask(Task(title = "Soonest", description = "", dueDateMillis = 1_000L))
+        dao.insertTask(Task(title = "Archived soon", description = "", dueDateMillis = 500L, isArchived = true))
+        val lifecycle = TaskLifecycle(
+            TaskRepository(dao, database.categoryDao()),
+            NotificationHelper(ApplicationProvider.getApplicationContext()),
+            ApplicationProvider.getApplicationContext(),
+            database
+        )
+
+        val backup = lifecycle.backupData()
+        assertEquals(true, backup.includesCategories)
+        assertEquals(1, backup.categories.size)
+
+        val widgetTasks = dao.getTopPendingTasksForWidget(10)
+        assertEquals(listOf("Soonest", "Later", "Anytime"), widgetTasks.map { it.title })
+    }
 }

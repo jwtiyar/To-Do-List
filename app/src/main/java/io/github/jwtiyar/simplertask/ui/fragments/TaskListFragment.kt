@@ -260,7 +260,7 @@ class TaskListFragment : Fragment() {
         currentBinding.emptyIllustration.setImageResource(iconRes)
 
         val density = resources.displayMetrics.density
-        val sizePx = ((if (useIllustrationSize) 160 else 72) * density).toInt()
+        val sizePx = ((if (useIllustrationSize) 120 else 72) * density).toInt()
         val lp = currentBinding.emptyIllustration.layoutParams
         if (lp.width != sizePx || lp.height != sizePx) {
             lp.width = sizePx

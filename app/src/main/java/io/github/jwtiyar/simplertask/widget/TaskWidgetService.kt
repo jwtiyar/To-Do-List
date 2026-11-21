@@ -8,7 +8,6 @@ import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.TaskDatabase
 import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.Task
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.time.LocalDateTime
@@ -44,8 +43,8 @@ class TaskWidgetViewsFactory(private val context: Context) : RemoteViewsService.
             try {
                 val database = TaskDatabase.getDatabase(context)
                 val taskDao = database.taskDao()
-                // Get pending tasks (not completed, not archived)
-                tasks = taskDao.getPendingTasks().first().take(10) // Limit to 10 tasks
+                // Get top pending tasks (not completed, not archived) ordered by due date
+                tasks = taskDao.getTopPendingTasksForWidget(10)
             } catch (e: Exception) {
                 tasks = emptyList()
             }

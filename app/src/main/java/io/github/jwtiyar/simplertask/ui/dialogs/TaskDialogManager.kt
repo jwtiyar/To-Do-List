@@ -257,6 +257,8 @@ class TaskDialogManager @Inject constructor() {
                 if (isReminderOn && selectedDate == todayUtc) selectedDueChipBg else defaultDueChipBg
             chipDueTomorrow.chipBackgroundColor =
                 if (isReminderOn && selectedDate == tomorrowUtc) selectedDueChipBg else defaultDueChipBg
+            chipDuePick.chipBackgroundColor =
+                if (isReminderOn && selectedDate != todayUtc && selectedDate != tomorrowUtc) selectedDueChipBg else defaultDueChipBg
         }
 
         fun updateButtonTexts() {
@@ -374,7 +376,9 @@ class TaskDialogManager @Inject constructor() {
 
         switchRecurring.setOnCheckedChangeListener { _, checked ->
             recurrenceDetailsLayout.visibility = if (checked) View.VISIBLE else View.GONE
-            if (!checked) {
+            if (checked) {
+                scrollChildIntoView(recurrenceDetailsLayout)
+            } else {
                 selectedRecurrenceEndDate = null
                 editRecurrenceInterval.setText(R.string.default_recurrence_interval)
                 editRecurrenceInterval.error = null
@@ -405,7 +409,17 @@ class TaskDialogManager @Inject constructor() {
                     selectedRecurrenceEndDate = null
                     btnRecurrenceEndDate.setText(R.string.select_end_date)
                 }
-                R.id.radioEndDate -> btnRecurrenceEndDate.isEnabled = true
+                R.id.radioEndDate -> {
+                    btnRecurrenceEndDate.isEnabled = true
+                    if (selectedRecurrenceEndDate == null) {
+                        val baseCal = Calendar.getInstance().apply {
+                            dueDateMillis?.let { timeInMillis = it }
+                            add(Calendar.MONTH, 1)
+                        }
+                        selectedRecurrenceEndDate = utcMidnightForLocalCalendar(baseCal)
+                        btnRecurrenceEndDate.text = dateFormat.format(Date(selectedRecurrenceEndDate!!))
+                    }
+                }
             }
         }
 
