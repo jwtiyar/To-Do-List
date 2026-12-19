@@ -36,14 +36,17 @@ jobs:
           COMMENT="$RUNNER_TEMP/pr-comment.md"
 
           current_revisions() {
-            local pr base
-            pr=$(gh pr view "$PR_NUMBER" --repo "$REPOSITORY" --json baseRefName,headRefOid)
-            base=$(gh api "repos/$REPOSITORY/branches/$(jq -er '.baseRefName' <<< "$pr")" --jq '.commit.sha')
-            printf '%s\n%s\n' "$base" "$(jq -er '.headRefOid' <<< "$pr")"
+            gh pr view "$PR_NUMBER" --repo "$REPOSITORY" \
+              --json baseRefOid,headRefOid,state,isDraft \
+              --jq '[.baseRefOid, .headRefOid, .state, (.isDraft | tostring)] | .[]'
           }
 
           for attempt in 1 2; do
             mapfile -t revisions < <(current_revisions)
+            if [ "${revisions[2]}" != "OPEN" ] || [ "${revisions[3]}" != "false" ]; then
+              echo "Pull request is closed or a draft; skipping review."
+              exit 0
+            fi
             BASE_SHA=${revisions[0]}
             HEAD_SHA=${revisions[1]}
             RESULT="$RUNNER_TEMP/agentrun-review-$attempt.json"
@@ -112,6 +115,10 @@ jobs:
             esac
 
             mapfile -t current < <(current_revisions)
+            if [ "${current[2]}" != "OPEN" ] || [ "${current[3]}" != "false" ]; then
+              echo "Pull request closed or became a draft during review; skipping comment."
+              exit 0
+            fi
             if [ "${current[0]}" != "$BASE_SHA" ] || [ "${current[1]}" != "$HEAD_SHA" ]; then
               if [ "$attempt" -eq 1 ]; then
                 echo "Pull request changed during review; retrying once with current revisions."
