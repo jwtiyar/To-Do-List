@@ -136,6 +136,66 @@ class TaskChecklistTest {
     }
 
     @Test
+    fun resetAllTasksLeavesArchivedChecklistsUntouched() = runBlocking {
+        val activeTaskId = db.taskDao().insertTask(
+            Task(title = "Active done", description = "", isCompleted = true, isArchived = false)
+        ).toInt()
+        val activeDoneSubtaskId = db.subtaskDao().insertSubtask(
+            Subtask(taskId = activeTaskId, title = "Active step", isCompleted = true, sortOrder = 0)
+        ).toInt()
+        val archivedCompletedTaskId = db.taskDao().insertTask(
+            Task(title = "Archived done", description = "", isCompleted = true, isArchived = true)
+        ).toInt()
+        val archivedDoneSubtaskId = db.subtaskDao().insertSubtask(
+            Subtask(taskId = archivedCompletedTaskId, title = "Archived done step", isCompleted = true, sortOrder = 0)
+        ).toInt()
+        val archivedOpenSubtaskId = db.subtaskDao().insertSubtask(
+            Subtask(taskId = archivedCompletedTaskId, title = "Archived open step", isCompleted = false, sortOrder = 1)
+        ).toInt()
+        val archivedPendingTaskId = db.taskDao().insertTask(
+            Task(title = "Archived pending", description = "", isCompleted = false, isArchived = true)
+        ).toInt()
+        val archivedPendingDoneSubtaskId = db.subtaskDao().insertSubtask(
+            Subtask(taskId = archivedPendingTaskId, title = "Archived pending done step", isCompleted = true, sortOrder = 0)
+        ).toInt()
+
+        val snapshot = db.taskDao().resetAllTasksToPending()
+
+        assertEquals(listOf(activeTaskId), snapshot.taskIds)
+        assertEquals(listOf(activeDoneSubtaskId), snapshot.subtaskIds)
+        assertFalse(db.taskDao().getTaskById(activeTaskId.toLong())!!.isCompleted)
+        assertTrue(db.subtaskDao().getSubtasksForTask(activeTaskId).none { it.isCompleted })
+
+        assertTrue(db.taskDao().getTaskById(archivedCompletedTaskId.toLong())!!.isCompleted)
+        val archivedCompletedSubtasks = db.subtaskDao().getSubtasksForTask(archivedCompletedTaskId).associateBy { it.id }
+        assertTrue(archivedCompletedSubtasks[archivedDoneSubtaskId]!!.isCompleted)
+        assertFalse(archivedCompletedSubtasks[archivedOpenSubtaskId]!!.isCompleted)
+        assertFalse(db.taskDao().getTaskById(archivedPendingTaskId.toLong())!!.isCompleted)
+        assertTrue(db.subtaskDao().getSubtasksForTask(archivedPendingTaskId).single().isCompleted)
+
+        // Restore active task normally; archived tasks remain untouched.
+        db.taskDao().restoreCompletion(snapshot)
+
+        assertTrue(db.taskDao().getTaskById(activeTaskId.toLong())!!.isCompleted)
+        assertTrue(db.subtaskDao().getSubtasksForTask(activeTaskId).single().isCompleted)
+        assertTrue(db.taskDao().getTaskById(archivedCompletedTaskId.toLong())!!.isCompleted)
+        assertTrue(db.subtaskDao().getSubtasksForTask(archivedCompletedTaskId).first { it.id == archivedDoneSubtaskId }.isCompleted)
+        assertFalse(db.subtaskDao().getSubtasksForTask(archivedCompletedTaskId).first { it.id == archivedOpenSubtaskId }.isCompleted)
+        assertFalse(db.taskDao().getTaskById(archivedPendingTaskId.toLong())!!.isCompleted)
+        assertTrue(db.subtaskDao().getSubtasksForTask(archivedPendingTaskId).first { it.id == archivedPendingDoneSubtaskId }.isCompleted)
+
+        // Archiving the previously active task after reset prevents restoreCompletion from touching it or its subtask.
+        val secondSnapshot = db.taskDao().resetAllTasksToPending()
+        val resetActive = db.taskDao().getTaskById(activeTaskId.toLong())!!
+        db.taskDao().updateTask(resetActive.copy(isArchived = true))
+
+        db.taskDao().restoreCompletion(secondSnapshot)
+
+        assertFalse(db.taskDao().getTaskById(activeTaskId.toLong())!!.isCompleted)
+        assertFalse(db.subtaskDao().getSubtasksForTask(activeTaskId).single().isCompleted)
+    }
+
+    @Test
     fun todayPagingProjectsSubtaskProgressCounts() = runBlocking {
         val bounds = TaskDateUtils.dayBounds(LocalDate.now())
         val withChecklist = db.taskDao().insertTask(

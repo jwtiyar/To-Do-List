@@ -1,5 +1,6 @@
 package io.github.jwtiyar.simplertask.ui.dialogs
 
+import io.github.jwtiyar.simplertask.data.local.entity.Category
 import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Subtask
@@ -55,6 +56,7 @@ class TaskDraftTest {
         assertEquals("Quarterly report", draft.title)
         assertEquals("Bring numbers", draft.description)
         assertEquals(Priority.HIGH, draft.priority)
+        assertEquals(5, draft.categoryId)
         assertTrue(draft.reminderEnabled)
         assertEquals(14, draft.reminderHour)
         assertEquals(30, draft.reminderMinute)
@@ -66,7 +68,35 @@ class TaskDraftTest {
         assertEquals(1_800_000_000_000L, draft.recurrenceEndDate)
 
         val rebuilt = draft.toTask(task, draft.dueDateMillis(localZone))
-        assertEquals(task, rebuilt.copy(categoryId = task.categoryId))
+        assertEquals(task, rebuilt)
+    }
+
+    @Test
+    fun fromTask_preservesCategoryIdWhenEditingOnlyTitleOrChecklist() {
+        val task = Task(id = 15, title = "Original", description = "", categoryId = 3)
+        val subtasks = listOf(Subtask(id = 1, taskId = 15, title = "Item 1", sortOrder = 0))
+
+        val draft = TaskDraft.fromTask(task, subtasks)
+
+        assertEquals(3, draft.categoryId)
+        assertTrue(draft.hasAdvancedContent)
+
+        val updated = draft.copy(
+            title = "Updated title",
+            subtasks = draft.subtasks + SubtaskDraft(title = "Item 2")
+        ).toTask(task, null)
+
+        assertEquals("Updated title", updated.title)
+        assertEquals(3, updated.categoryId)
+    }
+
+    @Test
+    fun toTask_updatesAndClearsCategoryId() {
+        val existing = Task(id = 8, title = "Task", description = "", categoryId = 2)
+
+        assertEquals(9, TaskDraft(title = "Task", categoryId = 9).toTask(existing, null).categoryId)
+        assertNull(TaskDraft(title = "Task", categoryId = null).toTask(existing, null).categoryId)
+        assertEquals(4, TaskDraft(title = "New", categoryId = 4).toTask(null, null).categoryId)
     }
 
     @Test
@@ -185,9 +215,34 @@ class TaskDraftTest {
         assertFalse(TaskDraft(title = "Quick task").hasAdvancedContent)
         assertTrue(TaskDraft(description = "Notes").hasAdvancedContent)
         assertTrue(TaskDraft(priority = Priority.HIGH).hasAdvancedContent)
-        assertTrue(TaskDraft(categoryName = "Work").hasAdvancedContent)
+        assertTrue(TaskDraft(categoryId = 5).hasAdvancedContent)
+        assertFalse(TaskDraft(categoryId = null).hasAdvancedContent)
         assertTrue(TaskDraft(recurring = true).hasAdvancedContent)
         assertTrue(TaskDraft(subtasks = listOf(SubtaskDraft(title = "Step"))).hasAdvancedContent)
         assertFalse(TaskDraft(subtasks = listOf(SubtaskDraft(title = "   "))).hasAdvancedContent)
+    }
+
+    @Test
+    fun resolveCategoryLabel_andResolveCategoryId_preserveSelectedAndHandleFallbacks() {
+        val noCategory = "No category"
+        val categories = listOf(
+            Category(id = 1, name = "Work", color = 0),
+            Category(id = 2, name = "Work", color = 1),
+            Category(id = 3, name = noCategory, color = 2),
+            Category(id = 4, name = "Personal", color = 3)
+        )
+
+        assertEquals("Work", TaskDraft.resolveCategoryLabel(1, categories, noCategory))
+        assertEquals(noCategory, TaskDraft.resolveCategoryLabel(99, categories, noCategory))
+        assertEquals(noCategory, TaskDraft.resolveCategoryLabel(null, categories, noCategory))
+
+        assertEquals(2, TaskDraft.resolveCategoryId(2, "Work", categories, noCategory))
+        assertEquals(1, TaskDraft.resolveCategoryId(1, "Work", categories, noCategory))
+        assertEquals(3, TaskDraft.resolveCategoryId(3, noCategory, categories, noCategory))
+        assertEquals(4, TaskDraft.resolveCategoryId(1, "Personal", categories, noCategory))
+        assertNull(TaskDraft.resolveCategoryId(1, noCategory, categories, noCategory))
+        assertNull(TaskDraft.resolveCategoryId(99, "Deleted", categories, noCategory))
+        assertNull(TaskDraft.resolveCategoryId(null, "", categories, noCategory))
+        assertEquals(1, TaskDraft.resolveCategoryId(null, "Work", categories, noCategory))
     }
 }

@@ -1,6 +1,7 @@
 package io.github.jwtiyar.simplertask.ui.dialogs
 
 import android.os.Bundle
+import io.github.jwtiyar.simplertask.data.local.entity.Category
 import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Subtask
@@ -25,7 +26,7 @@ data class TaskDraft(
     val title: String = "",
     val description: String = "",
     val priority: Priority = Priority.MEDIUM,
-    val categoryName: String? = null,
+    val categoryId: Int? = null,
     val reminderEnabled: Boolean = false,
     val reminderDateUtcMillis: Long? = null,
     val reminderHour: Int = 9,
@@ -41,7 +42,7 @@ data class TaskDraft(
     /** True when collapsed state would hide something the user already filled in. */
     val hasAdvancedContent: Boolean
         get() = description.isNotBlank() || priority != Priority.MEDIUM || recurring ||
-            !categoryName.isNullOrBlank() || subtasks.any { it.title.isNotBlank() }
+            categoryId != null || subtasks.any { it.title.isNotBlank() }
 
     fun normalizedTitle(): String = title.trim()
 
@@ -66,6 +67,7 @@ data class TaskDraft(
                 title = normalizedTitle(),
                 description = normalizedDescription(),
                 priority = priority,
+                categoryId = categoryId,
                 dueDateMillis = dueDateMillis,
                 recurrenceType = recurrence,
                 recurrenceInterval = interval,
@@ -76,6 +78,7 @@ data class TaskDraft(
                 title = normalizedTitle(),
                 description = normalizedDescription(),
                 priority = priority,
+                categoryId = categoryId,
                 dueDateMillis = dueDateMillis,
                 recurrenceType = recurrence,
                 recurrenceInterval = interval,
@@ -106,7 +109,7 @@ data class TaskDraft(
         putString(KEY_TITLE, title)
         putString(KEY_DESCRIPTION, description)
         putString(KEY_PRIORITY, priority.name)
-        putString(KEY_CATEGORY, categoryName)
+        categoryId?.let { putInt(KEY_CATEGORY_ID, it) }
         putBoolean(KEY_REMINDER, reminderEnabled)
         reminderDateUtcMillis?.let { putLong(KEY_REMINDER_DATE, it) }
         putInt(KEY_HOUR, reminderHour)
@@ -127,7 +130,7 @@ data class TaskDraft(
         const val KEY_TITLE = "title"
         const val KEY_DESCRIPTION = "description"
         const val KEY_PRIORITY = "priority"
-        const val KEY_CATEGORY = "category"
+        const val KEY_CATEGORY_ID = "categoryId"
         const val KEY_REMINDER = "reminder"
         const val KEY_REMINDER_DATE = "selectedDate"
         const val KEY_HOUR = "hour"
@@ -150,6 +153,7 @@ data class TaskDraft(
                 title = task.title,
                 description = task.description,
                 priority = task.priority,
+                categoryId = task.categoryId,
                 reminderEnabled = due != null,
                 reminderDateUtcMillis = due?.let { reminderDateUtcMillis(it) },
                 reminderHour = localTime?.hour ?: 9,
@@ -185,7 +189,7 @@ data class TaskDraft(
                 description = bundle.getString(KEY_DESCRIPTION, "").orEmpty(),
                 priority = runCatching { Priority.valueOf(bundle.getString(KEY_PRIORITY) ?: Priority.MEDIUM.name) }
                     .getOrDefault(Priority.MEDIUM),
-                categoryName = bundle.getString(KEY_CATEGORY),
+                categoryId = if (bundle.containsKey(KEY_CATEGORY_ID)) bundle.getInt(KEY_CATEGORY_ID) else null,
                 reminderEnabled = bundle.getBoolean(KEY_REMINDER, false),
                 reminderDateUtcMillis = if (bundle.containsKey(KEY_REMINDER_DATE)) bundle.getLong(KEY_REMINDER_DATE) else null,
                 reminderHour = bundle.getInt(KEY_HOUR, 9),
@@ -206,6 +210,33 @@ data class TaskDraft(
         fun reminderDateUtcMillis(dueDateMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
             val date = Instant.ofEpochMilli(dueDateMillis).atZone(zone).toLocalDate()
             return date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        }
+
+        /** Display label for [categoryId], falling back to [noCategoryLabel] when absent or deleted. */
+        fun resolveCategoryLabel(
+            categoryId: Int?,
+            categories: List<Category>,
+            noCategoryLabel: String
+        ): String = categories.firstOrNull { it.id == categoryId }?.name ?: noCategoryLabel
+
+        /**
+         * Resolves the persisted category ID from the tracked selection and current dropdown text.
+         * Checking [selectedCategoryId] first avoids ambiguity when names collide, while still
+         * honoring direct text updates.
+         */
+        fun resolveCategoryId(
+            selectedCategoryId: Int?,
+            displayedText: String?,
+            categories: List<Category>,
+            noCategoryLabel: String
+        ): Int? {
+            val text = displayedText.orEmpty()
+            val selectedName = selectedCategoryId?.let { id ->
+                categories.firstOrNull { it.id == id }?.name
+            }
+            if (selectedName != null && selectedName == text) return selectedCategoryId
+            if (text.isBlank() || text == noCategoryLabel) return null
+            return categories.firstOrNull { it.name == text }?.id
         }
     }
 }

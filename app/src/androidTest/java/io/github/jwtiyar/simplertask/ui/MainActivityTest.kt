@@ -18,9 +18,12 @@ import io.github.jwtiyar.simplertask.BuildConfig
 import io.github.jwtiyar.simplertask.MainActivity
 import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.TaskDatabase
+import io.github.jwtiyar.simplertask.data.local.entity.Category
+import io.github.jwtiyar.simplertask.data.local.entity.Task
 import kotlinx.coroutines.runBlocking
 import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.containsString
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -227,6 +230,54 @@ class MainActivityTest {
         activityRule.scenario.recreate()
         onView(ViewMatchers.withId(R.id.editTextTitle))
             .check(matches(ViewMatchers.withText("Edited before rotation")))
+    }
+
+    @Test
+    fun editCategorizedTaskPreservesCategoryAcrossEditsAndRotation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val originalTitle = "Categorized ${System.nanoTime()}"
+        val updatedTitle = "Renamed ${System.nanoTime()}"
+        val workCategory = runBlocking {
+            val existing = db.categoryDao().getCategoryByName("Work")
+            if (existing != null) {
+                existing
+            } else {
+                val id = db.categoryDao().insertCategory(Category(name = "Work", color = 0xFF1E88E5.toInt())).toInt()
+                Category(id = id, name = "Work", color = 0xFF1E88E5.toInt())
+            }
+        }
+        val taskId = runBlocking {
+            db.taskDao().insertTask(
+                Task(title = originalTitle, description = "", categoryId = workCategory.id)
+            )
+        }
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withText(originalTitle)).perform(click())
+        onView(ViewMatchers.withId(R.id.spinnerCategory))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText("Work")))
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(scrollTo(), replaceText(updatedTitle), closeSoftKeyboard())
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .check(matches(ViewMatchers.withText(updatedTitle)))
+        onView(ViewMatchers.withId(R.id.spinnerCategory))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText("Work")))
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        var saved: Task? = null
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            saved = runBlocking { db.taskDao().getTaskById(taskId) }
+            if (saved?.title == updatedTitle) break
+            Thread.sleep(100)
+        }
+        assertEquals(updatedTitle, saved?.title)
+        assertEquals(workCategory.id, saved?.categoryId)
     }
 
     @Test

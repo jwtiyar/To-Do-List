@@ -113,19 +113,19 @@ interface TaskDao {
     @Query("SELECT id FROM task WHERE isCompleted = 1 AND isArchived = 0")
     suspend fun getActiveCompletedTaskIds(): List<Int>
 
-    @Query("SELECT id FROM subtask WHERE isCompleted = 1")
+    @Query("SELECT id FROM subtask WHERE isCompleted = 1 AND taskId IN (SELECT id FROM task WHERE isArchived = 0)")
     suspend fun getCompletedSubtaskIds(): List<Int>
 
     @Query("UPDATE task SET isCompleted = 0 WHERE isCompleted = 1 AND isArchived = 0")
     suspend fun resetAllTaskCompletion()
 
-    @Query("UPDATE subtask SET isCompleted = 0 WHERE isCompleted = 1")
+    @Query("UPDATE subtask SET isCompleted = 0 WHERE isCompleted = 1 AND taskId IN (SELECT id FROM task WHERE isArchived = 0)")
     suspend fun resetSubtaskCompletion()
 
     @Query("UPDATE task SET isCompleted = 1 WHERE id = :id AND isArchived = 0")
     suspend fun markTaskCompleted(id: Int)
 
-    @Query("UPDATE subtask SET isCompleted = 1 WHERE id = :id")
+    @Query("UPDATE subtask SET isCompleted = 1 WHERE id = :id AND taskId IN (SELECT id FROM task WHERE isArchived = 0)")
     suspend fun markSubtaskCompleted(id: Int)
 
     @Transaction

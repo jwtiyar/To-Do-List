@@ -179,6 +179,7 @@ class TaskDialogManager @Inject constructor() {
         var selectedDate: Long? = if (sourceDraft.reminderEnabled) sourceDraft.reminderDateUtcMillis else null
         var selectedHour: Int = sourceDraft.reminderHour
         var selectedMinute: Int = sourceDraft.reminderMinute
+        var selectedCategoryId: Int? = sourceDraft.categoryId?.takeIf { id -> categories.any { it.id == id } }
         var selectedRecurrenceEndDate: Long? = sourceDraft.recurrenceEndDate
         var expanded: Boolean = sourceDraft.expanded || (existingTask != null && sourceDraft.hasAdvancedContent)
 
@@ -301,14 +302,18 @@ class TaskDialogManager @Inject constructor() {
                 recurrenceTypes[2] -> RecurrenceType.MONTHLY
                 else -> RecurrenceType.DAILY
             }
-            val categoryName = spinnerCategory.text?.toString()
-                ?.takeIf { it.isNotBlank() && it != noCategory }
+            val categoryId = TaskDraft.resolveCategoryId(
+                selectedCategoryId = selectedCategoryId,
+                displayedText = spinnerCategory.text?.toString(),
+                categories = categories,
+                noCategoryLabel = noCategory
+            )
             return TaskDraft(
                 taskId = existingTask?.id ?: 0,
                 title = titleInput.text?.toString().orEmpty(),
                 description = descInput.text?.toString().orEmpty(),
                 priority = priority,
-                categoryName = categoryName,
+                categoryId = categoryId,
                 reminderEnabled = switchReminder.isChecked,
                 reminderDateUtcMillis = selectedDate,
                 reminderHour = selectedHour,
@@ -333,9 +338,16 @@ class TaskDialogManager @Inject constructor() {
             Priority.MEDIUM -> chipGroup.check(R.id.chipMedium)
             Priority.LOW -> chipGroup.check(R.id.chipLow)
         }
-        val initialCategoryName = sourceDraft.categoryName
-            ?.takeIf { name -> categories.any { it.name == name } } ?: noCategory
+        val initialCategoryName = TaskDraft.resolveCategoryLabel(selectedCategoryId, categories, noCategory)
         spinnerCategory.setText(initialCategoryName, false)
+        spinnerCategory.setOnItemClickListener { parent, _, position, _ ->
+            selectedCategoryId = if (parent.count == categoryNames.size) {
+                if (position == 0) null else categories.getOrNull(position - 1)?.id
+            } else {
+                val picked = parent.getItemAtPosition(position) as? String
+                TaskDraft.resolveCategoryId(null, picked, categories, noCategory)
+            }
+        }
         val initialRecurrenceText = when (sourceDraft.recurrenceType) {
             RecurrenceType.WEEKLY -> recurrenceTypes[1]
             RecurrenceType.MONTHLY -> recurrenceTypes[2]
@@ -528,8 +540,7 @@ class TaskDialogManager @Inject constructor() {
                 return@setOnClickListener
             }
 
-            val selectedCategoryId = categories.firstOrNull { it.name == draft.categoryName }?.id
-            val taskToSave = draft.toTask(existingTask, finalDueDateMillis).copy(categoryId = selectedCategoryId)
+            val taskToSave = draft.toTask(existingTask, finalDueDateMillis)
             val subtasks = draft.toSubtasks(taskId)
             submitTask(dialog, btnSave, taskToSave, subtasks, onSave)
         }

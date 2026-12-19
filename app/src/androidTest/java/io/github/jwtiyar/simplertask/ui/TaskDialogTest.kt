@@ -15,8 +15,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jwtiyar.simplertask.MainActivity
 import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.TaskDatabase
+import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.ui.dialogs.TaskDraft
 import kotlinx.coroutines.runBlocking
 import org.hamcrest.Matchers.not
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -184,5 +189,21 @@ class TaskDialogTest {
     fun tabLayout_exists() {
         onView(ViewMatchers.withId(R.id.tabLayout))
             .check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    @Test
+    fun taskDraftBundle_preservesCategoryIdAndNullCategory() {
+        val categorized = TaskDraft.fromTask(
+            Task(id = 7, title = "Work item", description = "", categoryId = 5),
+            emptyList()
+        )
+        val restoredCategorized = TaskDraft.fromBundle(categorized.toBundle())
+        assertNotNull(restoredCategorized)
+        assertEquals(5, restoredCategorized!!.categoryId)
+
+        val uncategorized = TaskDraft(title = "Plain", categoryId = null)
+        val restoredUncategorized = TaskDraft.fromBundle(uncategorized.toBundle())
+        assertNotNull(restoredUncategorized)
+        assertNull(restoredUncategorized!!.categoryId)
     }
 }
