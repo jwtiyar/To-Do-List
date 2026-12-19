@@ -31,6 +31,7 @@ import io.github.jwtiyar.simplertask.ui.MainActivityBackupDelegate
 import io.github.jwtiyar.simplertask.ui.MainUiDelegate
 import io.github.jwtiyar.simplertask.ui.NavigationDelegate
 import io.github.jwtiyar.simplertask.ui.SearchDelegate
+import io.github.jwtiyar.simplertask.ui.TodayDashboardDelegate
 import io.github.jwtiyar.simplertask.ui.UiEvent
 import io.github.jwtiyar.simplertask.ui.dialogs.TaskDialogManager
 import io.github.jwtiyar.simplertask.utils.PermissionManager
@@ -55,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var uiDelegate: MainUiDelegate
     @Inject lateinit var navigationDelegate: NavigationDelegate
     @Inject lateinit var searchDelegate: SearchDelegate
+    @Inject lateinit var todayDashboardDelegate: TodayDashboardDelegate
 
     private val taskViewModel: TaskViewModel by viewModels()
 
@@ -82,6 +84,7 @@ class MainActivity : AppCompatActivity() {
         uiDelegate.attach(this, binding)
         navigationDelegate.attach(this, binding)
         searchDelegate.attach(this, binding)
+        todayDashboardDelegate.attach(this, binding)
 
         val baseFabBottomMarginPx = (16 * resources.displayMetrics.density).toInt()
         val baseSearchBottomPadding = binding.searchRecyclerView.paddingBottom
@@ -115,6 +118,7 @@ class MainActivity : AppCompatActivity() {
 
         observeViewModel()
 
+        todayDashboardDelegate.setup()
         uiDelegate.setupViewPager()
         uiDelegate.setupButtons()
         uiDelegate.setupSearchBar()
@@ -125,6 +129,11 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             handleDeepLinkIntent(intent)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        taskViewModel.refreshToday()
     }
 
     override fun onNewIntent(intent: Intent) {

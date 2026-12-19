@@ -18,9 +18,12 @@ import io.github.jwtiyar.simplertask.BuildConfig
 import io.github.jwtiyar.simplertask.MainActivity
 import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.TaskDatabase
+import io.github.jwtiyar.simplertask.data.local.entity.Category
+import io.github.jwtiyar.simplertask.data.local.entity.Task
 import kotlinx.coroutines.runBlocking
 import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.containsString
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -43,6 +46,10 @@ class MainActivityTest {
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(clearTasksRule).around(activityRule)
+
+    private fun expandAdvancedOptions() {
+        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
+    }
 
     @Test
     fun fab_isDisplayed() {
@@ -73,6 +80,7 @@ class MainActivityTest {
     @Test
     fun dialog_descriptionInputExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.editTextDescription))
             .check(matches(ViewMatchers.isDisplayed()))
     }
@@ -80,6 +88,7 @@ class MainActivityTest {
     @Test
     fun dialog_priorityChipsExist() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.chipLow))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
         onView(ViewMatchers.withId(R.id.chipMedium))
@@ -91,6 +100,7 @@ class MainActivityTest {
     @Test
     fun dialog_categorySpinnerExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.spinnerCategory))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -98,6 +108,7 @@ class MainActivityTest {
     @Test
     fun dialog_reminderSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchReminder))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -105,6 +116,7 @@ class MainActivityTest {
     @Test
     fun dialog_recurringSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchRecurring))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -197,6 +209,7 @@ class MainActivityTest {
     @Test
     fun recurrenceDraftSurvivesRotation() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchRecurring)).perform(scrollTo(), click())
         onView(ViewMatchers.withId(R.id.editRecurrenceInterval)).perform(scrollTo(), replaceText("3"), closeSoftKeyboard())
         activityRule.scenario.recreate()
@@ -217,6 +230,54 @@ class MainActivityTest {
         activityRule.scenario.recreate()
         onView(ViewMatchers.withId(R.id.editTextTitle))
             .check(matches(ViewMatchers.withText("Edited before rotation")))
+    }
+
+    @Test
+    fun editCategorizedTaskPreservesCategoryAcrossEditsAndRotation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val originalTitle = "Categorized ${System.nanoTime()}"
+        val updatedTitle = "Renamed ${System.nanoTime()}"
+        val workCategory = runBlocking {
+            val existing = db.categoryDao().getCategoryByName("Work")
+            if (existing != null) {
+                existing
+            } else {
+                val id = db.categoryDao().insertCategory(Category(name = "Work", color = 0xFF1E88E5.toInt())).toInt()
+                Category(id = id, name = "Work", color = 0xFF1E88E5.toInt())
+            }
+        }
+        val taskId = runBlocking {
+            db.taskDao().insertTask(
+                Task(title = originalTitle, description = "", categoryId = workCategory.id)
+            )
+        }
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withText(originalTitle)).perform(click())
+        onView(ViewMatchers.withId(R.id.spinnerCategory))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText("Work")))
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(scrollTo(), replaceText(updatedTitle), closeSoftKeyboard())
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .check(matches(ViewMatchers.withText(updatedTitle)))
+        onView(ViewMatchers.withId(R.id.spinnerCategory))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText("Work")))
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        var saved: Task? = null
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            saved = runBlocking { db.taskDao().getTaskById(taskId) }
+            if (saved?.title == updatedTitle) break
+            Thread.sleep(100)
+        }
+        assertEquals(updatedTitle, saved?.title)
+        assertEquals(workCategory.id, saved?.categoryId)
     }
 
     @Test
@@ -254,5 +315,204 @@ class MainActivityTest {
         pressBack()
         onView(ViewMatchers.withId(R.id.fabAddTask))
             .check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    @Test
+    fun cancelEditedNewTaskAfterRotationRequiresDiscardConfirmation() {
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(typeText("Unsaved after rotate"), closeSoftKeyboard())
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withId(R.id.btnCancelTask)).perform(click())
+        onView(ViewMatchers.withText(R.string.discard_task_changes))
+            .check(matches(ViewMatchers.isDisplayed()))
+        onView(ViewMatchers.withText(R.string.keep_editing)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .check(matches(ViewMatchers.withText("Unsaved after rotate")))
+    }
+
+    @Test
+    fun backOnEditedExistingTaskWithChecklistAfterRotationRequiresDiscardConfirmation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val originalTitle = "Existing ${System.nanoTime()}"
+        val editedTitle = "Edited ${System.nanoTime()}"
+        runBlocking {
+            TaskDatabase.getDatabase(context).taskDao().insertTask(
+                Task(title = originalTitle, description = "")
+            )
+        }
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withText(originalTitle)).perform(click())
+        expandAdvancedOptions()
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(scrollTo(), replaceText(editedTitle), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnAddSubtask)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.editSubtaskTitle))
+            .perform(scrollTo(), typeText("Step one"), closeSoftKeyboard())
+
+        activityRule.scenario.recreate()
+        pressBack()
+        onView(ViewMatchers.withText(R.string.discard_task_changes))
+            .check(matches(ViewMatchers.isDisplayed()))
+        onView(ViewMatchers.withText(R.string.keep_editing)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .check(matches(ViewMatchers.withText(editedTitle)))
+        onView(ViewMatchers.withId(R.id.editSubtaskTitle))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText("Step one")))
+    }
+
+    @Test
+    fun calendarPaddingDays_showCountsAndAccessibleDescriptions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val locale = java.util.Locale.getDefault()
+        val zone = java.time.ZoneId.systemDefault()
+        val month = java.time.YearMonth.now()
+        val grid = io.github.jwtiyar.simplertask.utils.TaskDateUtils.monthGridDays(month, locale)
+        val leadingDate = grid.firstOrNull { java.time.YearMonth.from(it) == month.minusMonths(1) }
+        val trailingDate = grid.first { java.time.YearMonth.from(it) == month.plusMonths(1) }
+        val fullDateFormatter = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d", locale)
+
+        runBlocking {
+            leadingDate?.let { date ->
+                db.taskDao().insertTask(
+                    Task(
+                        title = "Leading pad task",
+                        description = "",
+                        isCompleted = true,
+                        dueDateMillis = date.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+                    )
+                )
+            }
+            db.taskDao().insertTask(
+                Task(
+                    title = "Trailing pad task",
+                    description = "",
+                    isCompleted = false,
+                    dueDateMillis = trailingDate.atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+                )
+            )
+        }
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withId(R.id.btnOpenCalendar)).perform(click())
+
+        leadingDate?.let { date ->
+            val expectedDesc = context.getString(
+                R.string.calendar_day_description,
+                date.format(fullDateFormatter),
+                1,
+                1
+            )
+            onView(ViewMatchers.withContentDescription(expectedDesc))
+                .check(matches(ViewMatchers.isDisplayed()))
+                .check(
+                    matches(
+                        ViewMatchers.hasDescendant(
+                            allOf(
+                                ViewMatchers.withId(R.id.calendarDayCount),
+                                ViewMatchers.isDisplayed(),
+                                ViewMatchers.withText("1/1")
+                            )
+                        )
+                    )
+                )
+        }
+
+        val trailingDesc = context.getString(
+            R.string.calendar_day_description,
+            trailingDate.format(fullDateFormatter),
+            1,
+            0
+        )
+        onView(ViewMatchers.withContentDescription(trailingDesc))
+            .check(matches(ViewMatchers.isDisplayed()))
+            .check(
+                matches(
+                    ViewMatchers.hasDescendant(
+                        allOf(
+                            ViewMatchers.withId(R.id.calendarDayCount),
+                            ViewMatchers.isDisplayed(),
+                            ViewMatchers.withText("0/1")
+                        )
+                    )
+                )
+            )
+    }
+
+    @Test
+    fun editOverdueRecurringTaskWithNonzeroSeconds_allowsChecklistOnlyEdit() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val title = "Overdue rec ${System.nanoTime()}"
+        val base = System.currentTimeMillis() - 3_600_000L
+        val originalDueDateMillis = base - (base % 60_000L) + 27_482L
+        val taskId = runBlocking {
+            db.taskDao().insertTask(
+                Task(
+                    title = title,
+                    description = "",
+                    dueDateMillis = originalDueDateMillis,
+                    recurrenceType = io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType.DAILY,
+                    recurrenceInterval = 1
+                )
+            )
+        }
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withText(title)).perform(click())
+        onView(ViewMatchers.withId(R.id.btnAddSubtask)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.editSubtaskTitle))
+            .perform(scrollTo(), typeText("Check step"), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        var subtaskTitles: List<String> = emptyList()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            subtaskTitles = runBlocking { db.subtaskDao().getSubtasksForTask(taskId.toInt()).map { it.title } }
+            if (subtaskTitles == listOf("Check step")) break
+            Thread.sleep(100)
+        }
+        val saved = runBlocking { db.taskDao().getTaskById(taskId) }
+        assertEquals(listOf("Check step"), subtaskTitles)
+        assertEquals(originalDueDateMillis, saved?.dueDateMillis)
+    }
+
+    @Test
+    fun clearingRecurrenceInterval_showsValidationErrorBeforeAndAfterRotation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val title = "Interval check ${System.nanoTime()}"
+        val taskId = runBlocking {
+            db.taskDao().insertTask(
+                Task(
+                    title = title,
+                    description = "",
+                    recurrenceType = io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType.DAILY,
+                    recurrenceInterval = 3
+                )
+            )
+        }
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withText(title)).perform(click())
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo(), replaceText(""), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.hasErrorText(context.getString(R.string.recurrence_interval_error))))
+        assertEquals(3, runBlocking { db.taskDao().getTaskById(taskId)?.recurrenceInterval })
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText("")))
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.hasErrorText(context.getString(R.string.recurrence_interval_error))))
+        assertEquals(3, runBlocking { db.taskDao().getTaskById(taskId)?.recurrenceInterval })
     }
 }

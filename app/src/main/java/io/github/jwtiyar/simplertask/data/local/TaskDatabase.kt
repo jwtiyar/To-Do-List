@@ -8,7 +8,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.jwtiyar.simplertask.data.local.entity.Category
 import io.github.jwtiyar.simplertask.data.local.dao.CategoryDao
+import io.github.jwtiyar.simplertask.data.local.dao.SubtaskDao
 import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.dao.TaskDao
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -73,6 +75,22 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("""
+            CREATE TABLE IF NOT EXISTS `subtask` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `taskId` INTEGER NOT NULL,
+                `title` TEXT NOT NULL,
+                `isCompleted` INTEGER NOT NULL,
+                `sortOrder` INTEGER NOT NULL,
+                FOREIGN KEY(`taskId`) REFERENCES `task`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_subtask_taskId` ON `subtask` (`taskId`)")
+    }
+}
+
 private fun insertDefaultCategories(database: SupportSQLiteDatabase) {
     Category.DEFAULT_CATEGORIES.forEach { category ->
         database.execSQL(
@@ -82,10 +100,11 @@ private fun insertDefaultCategories(database: SupportSQLiteDatabase) {
     }
 }
 
-@Database(entities = [Task::class, Category::class], version = 6, exportSchema = true)
+@Database(entities = [Task::class, Category::class, Subtask::class], version = 7, exportSchema = true)
 abstract class TaskDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun categoryDao(): CategoryDao
+    abstract fun subtaskDao(): SubtaskDao
 
     companion object {
         @Volatile
@@ -97,7 +116,7 @@ abstract class TaskDatabase : RoomDatabase() {
                     context.applicationContext,
                     TaskDatabase::class.java,
                     "task_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             insertDefaultCategories(db)

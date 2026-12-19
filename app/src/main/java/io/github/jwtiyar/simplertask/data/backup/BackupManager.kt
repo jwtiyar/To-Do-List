@@ -37,9 +37,10 @@ class BackupManager @Inject constructor(
 ) {
 
     companion object {
-        private const val BACKUP_VERSION = 3
+        private const val BACKUP_VERSION = 4
         private const val ENCRYPTED_BACKUP_VERSION = 2
         private const val LEGACY_BACKUP_VERSION = 1
+        private val SUPPORTED_ENCRYPTED_VERSIONS = setOf(2, 3, 4)
 
         private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
         private const val KDF_ITERATIONS = 150_000
@@ -75,6 +76,10 @@ class BackupManager @Inject constructor(
         private const val KEY_RECURRENCE_END_DATE = "recurrence_end_date"
         private const val KEY_PARENT_TASK_ID = "parent_task_id"
         private const val KEY_CATEGORY_ID = "category_id"
+        private const val KEY_SUBTASKS = "subtasks"
+        private const val KEY_SUBTASK_TITLE = "title"
+        private const val KEY_SUBTASK_COMPLETED = "is_completed"
+        private const val KEY_SUBTASK_SORT_ORDER = "sort_order"
     }
 
     /**
@@ -86,13 +91,14 @@ class BackupManager @Inject constructor(
     data class BackupData(
         val tasks: List<Task>,
         val categories: List<io.github.jwtiyar.simplertask.data.local.entity.Category>,
-        val includesCategories: Boolean = false
+        val includesCategories: Boolean = false,
+        val subtasks: List<io.github.jwtiyar.simplertask.data.local.entity.Subtask> = emptyList()
     )
 
     suspend fun exportBackup(data: BackupData, password: CharArray): String = withContext(Dispatchers.IO) {
         require(password.isNotEmpty()) { "Backup password cannot be empty" }
 
-        val plaintextJson = serializeTasksJson(data.tasks, data.categories).toString()
+        val plaintextJson = serializeTasksJson(data.tasks, data.categories, data.subtasks).toString()
         val secureRandom = SecureRandom()
         val salt = ByteArray(SALT_SIZE_BYTES).also(secureRandom::nextBytes)
         val iv = ByteArray(IV_SIZE_BYTES).also(secureRandom::nextBytes)
@@ -128,7 +134,7 @@ class BackupManager @Inject constructor(
         try {
             val backupJson = JSONObject(content)
             when (val version = backupJson.optInt(KEY_VERSION, LEGACY_BACKUP_VERSION)) {
-                BACKUP_VERSION, ENCRYPTED_BACKUP_VERSION -> importEncryptedBackup(backupJson, password)
+                in SUPPORTED_ENCRYPTED_VERSIONS -> importEncryptedBackup(backupJson, password)
                 LEGACY_BACKUP_VERSION -> parseBackupJson(backupJson)
                 else -> throw IllegalArgumentException("Unsupported backup version: $version")
             }
@@ -175,16 +181,23 @@ class BackupManager @Inject constructor(
         }
     }
 
-    internal fun serializeTasksJson(tasks: List<Task>): JSONObject = serializeTasksJson(tasks, emptyList())
+    internal fun serializeTasksJson(tasks: List<Task>): JSONObject = serializeTasksJson(tasks, emptyList(), emptyList())
 
     internal fun serializeTasksJson(
         tasks: List<Task>,
         categories: List<io.github.jwtiyar.simplertask.data.local.entity.Category>
+    ): JSONObject = serializeTasksJson(tasks, categories, emptyList())
+
+    internal fun serializeTasksJson(
+        tasks: List<Task>,
+        categories: List<io.github.jwtiyar.simplertask.data.local.entity.Category>,
+        subtasks: List<io.github.jwtiyar.simplertask.data.local.entity.Subtask>
     ): JSONObject {
         val backupJson = JSONObject()
-        backupJson.put(KEY_VERSION, LEGACY_BACKUP_VERSION)
+        backupJson.put(KEY_VERSION, BACKUP_VERSION)
         backupJson.put(KEY_CREATED_AT, System.currentTimeMillis())
 
+        val subtasksByTask = subtasks.groupBy { it.taskId }
         val tasksArray = JSONArray()
         tasks.forEach { task ->
             val taskJson = JSONObject().apply {
@@ -202,6 +215,20 @@ class BackupManager @Inject constructor(
                 put(KEY_RECURRENCE_END_DATE, task.recurrenceEndDate)
                 put(KEY_PARENT_TASK_ID, task.parentTaskId)
                 put(KEY_CATEGORY_ID, task.categoryId)
+            }
+            val orderedChildren = subtasksByTask[task.id].orEmpty()
+                .sortedWith(compareBy<io.github.jwtiyar.simplertask.data.local.entity.Subtask> { it.sortOrder }.thenBy { it.id })
+            if (orderedChildren.isNotEmpty()) {
+                taskJson.put(KEY_SUBTASKS, JSONArray().apply {
+                    orderedChildren.forEach { subtask ->
+                        put(JSONObject().apply {
+                            put(KEY_ID, subtask.id)
+                            put(KEY_SUBTASK_TITLE, subtask.title)
+                            put(KEY_SUBTASK_COMPLETED, subtask.isCompleted)
+                            put(KEY_SUBTASK_SORT_ORDER, subtask.sortOrder)
+                        })
+                    }
+                })
             }
             tasksArray.put(taskJson)
         }
@@ -224,6 +251,7 @@ class BackupManager @Inject constructor(
 
     internal fun parseBackupJson(backupJson: JSONObject): BackupData {
         val tasks = mutableListOf<Task>()
+        val subtasks = mutableListOf<io.github.jwtiyar.simplertask.data.local.entity.Subtask>()
         val tasksArray = backupJson.getJSONArray(KEY_TASKS)
 
         for (i in 0 until tasksArray.length()) {
@@ -260,6 +288,22 @@ class BackupManager @Inject constructor(
             )
 
             tasks.add(task)
+
+            val subtaskArray = taskJson.optJSONArray(KEY_SUBTASKS)
+            if (subtaskArray != null) {
+                for (j in 0 until subtaskArray.length()) {
+                    val item = subtaskArray.getJSONObject(j)
+                    subtasks.add(
+                        io.github.jwtiyar.simplertask.data.local.entity.Subtask(
+                            id = item.optInt(KEY_ID, 0),
+                            taskId = task.id,
+                            title = item.getString(KEY_SUBTASK_TITLE),
+                            isCompleted = item.optBoolean(KEY_SUBTASK_COMPLETED, false),
+                            sortOrder = item.optInt(KEY_SUBTASK_SORT_ORDER, j)
+                        )
+                    )
+                }
+            }
         }
 
         val categories = mutableListOf<io.github.jwtiyar.simplertask.data.local.entity.Category>()
@@ -271,7 +315,7 @@ class BackupManager @Inject constructor(
                 color = item.getInt("color"), createdAt = item.getLong("created_at")
             ))
         }
-        return BackupData(tasks, categories, backupJson.has(KEY_CATEGORIES))
+        return BackupData(tasks, categories, backupJson.has(KEY_CATEGORIES), subtasks)
     }
 
     internal fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int = KDF_ITERATIONS): SecretKey {
@@ -343,7 +387,7 @@ class BackupManager @Inject constructor(
             val createdAt = backupJson.optLong(KEY_CREATED_AT, 0)
 
             when (version) {
-                BACKUP_VERSION, ENCRYPTED_BACKUP_VERSION -> BackupMetadata(
+                in SUPPORTED_ENCRYPTED_VERSIONS -> BackupMetadata(
                     version = version,
                     createdAt = createdAt,
                     taskCount = null,

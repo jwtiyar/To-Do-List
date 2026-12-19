@@ -34,6 +34,7 @@ import io.github.jwtiyar.simplertask.ui.dialogs.TaskDialogManager
 import io.github.jwtiyar.simplertask.utils.setupVertical
 import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -124,8 +125,9 @@ class TaskListFragment : Fragment() {
             onEditClick = { task ->
                 viewLifecycleOwner.lifecycleScope.launch {
                     val categories = taskViewModel.getCategoriesForEditor()
-                    dialogManager.showEditTaskDialog(task, categories) { updatedTask ->
-                        val saved = taskViewModel.saveTask(updatedTask)
+                    val subtasks = taskViewModel.getSubtasksForEditor(task.id)
+                    dialogManager.showEditTaskDialog(task, categories, subtasks) { updatedTask, updatedSubtasks ->
+                        val saved = taskViewModel.saveTaskWithSubtasks(updatedTask, updatedSubtasks)
                         if (saved && updatedTask.dueDateMillis != null) {
                             (activity as? MainActivity)?.requestReminderPermissions()
                         }
@@ -214,8 +216,7 @@ class TaskListFragment : Fragment() {
     }
 
     private fun updateEmptyState(effectiveFilter: TaskViewModel.TaskFilter) {
-        val currentBinding = _binding ?: return
-        val (iconRes, titleRes, subtitleRes, useIllustrationSize) = when (effectiveFilter) {
+        val spec = when (effectiveFilter) {
             TaskViewModel.TaskFilter.COMPLETED -> EmptyStateSpec(
                 R.drawable.ic_check_circle_outline_24dp,
                 R.string.empty_completed_title,
@@ -254,7 +255,23 @@ class TaskListFragment : Fragment() {
                 true
             )
         }
+        applyEmptyState(spec)
+    }
 
+    private fun updateEmptyStateForDay(day: LocalDate) {
+        applyEmptyState(
+            EmptyStateSpec(
+                R.drawable.ic_calendar_today_24dp,
+                R.string.empty_day_title,
+                R.string.empty_day_subtitle,
+                false
+            )
+        )
+    }
+
+    private fun applyEmptyState(spec: EmptyStateSpec) {
+        val currentBinding = _binding ?: return
+        val (iconRes, titleRes, subtitleRes, useIllustrationSize) = spec
         currentBinding.emptyTitle.setText(titleRes)
         currentBinding.emptySubtitle.setText(subtitleRes)
         currentBinding.emptyIllustration.setImageResource(iconRes)
@@ -291,18 +308,32 @@ class TaskListFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    taskViewModel.uiState
-                        .map { it.currentFilter to it.sortBy }
+                    combine(
+                        taskViewModel.uiState.map { it.currentFilter to it.sortBy }.distinctUntilChanged(),
+                        taskViewModel.selectedDay
+                    ) { filterSort, day -> Triple(filterSort.first, filterSort.second, day) }
                         .distinctUntilChanged()
-                        .collectLatest { (globalFilter, sortBy) ->
+                        .collectLatest { (globalFilter, sortBy, selectedDay) ->
                             val effectiveFilter = effectiveFilterFor(globalFilter)
-                            updateEmptyState(effectiveFilter)
+                            val browsingDay = if (
+                                globalFilter == TaskViewModel.TaskFilter.PENDING ||
+                                globalFilter == TaskViewModel.TaskFilter.COMPLETED ||
+                                globalFilter == TaskViewModel.TaskFilter.ALL
+                            ) selectedDay else null
 
                             itemTouchHelper?.attachToRecyclerView(null)
                             itemTouchHelper?.attachToRecyclerView(binding.recyclerView)
 
-                            taskViewModel.getPagedTasks(effectiveFilter).collectLatest { pagingData ->
-                                taskAdapter.submitData(buildListItems(pagingData, effectiveFilter, sortBy))
+                            if (browsingDay != null) {
+                                updateEmptyStateForDay(browsingDay)
+                                taskViewModel.getPagedTasksForDay(browsingDay, effectiveFilter).collectLatest { pagingData ->
+                                    taskAdapter.submitData(pagingData.map { TaskListItem.Entry(it) })
+                                }
+                            } else {
+                                updateEmptyState(effectiveFilter)
+                                taskViewModel.getPagedTasks(effectiveFilter).collectLatest { pagingData ->
+                                    taskAdapter.submitData(buildListItems(pagingData, effectiveFilter, sortBy))
+                                }
                             }
                         }
                 }
@@ -386,13 +417,16 @@ class TaskListFragment : Fragment() {
 
     private fun deleteTaskWithUndo(task: Task, position: Int? = null) {
         viewLifecycleOwner.lifecycleScope.launch {
-            if (taskViewModel.deleteTaskForUndo(task)) {
+            val deleted = taskViewModel.deleteTaskForUndo(task)
+            if (deleted != null) {
                 taskViewModel.postSnackbar(
-                    message = getString(R.string.task_deleted, task.title),
+                    message = getString(R.string.task_deleted, deleted.task.title),
                     actionLabel = getString(R.string.undo),
-                    action = { taskViewModel.insertTask(task) }
+                    action = { taskViewModel.restoreDeletedTask(deleted) }
                 )
-            } else position?.let(taskAdapter::notifyItemChanged)
+            } else {
+                position?.let(taskAdapter::notifyItemChanged)
+            }
         }
     }
 

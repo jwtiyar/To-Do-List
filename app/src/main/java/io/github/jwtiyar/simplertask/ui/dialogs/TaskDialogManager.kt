@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.core.widget.NestedScrollView
@@ -17,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
@@ -31,7 +33,9 @@ import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.data.local.entity.Category
 import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.databinding.ItemSubtaskEditorBinding
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -40,11 +44,16 @@ import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
 
+/**
+ * Hosts the task editor bottom sheet. All editable state lives in a single [TaskDraft]
+ * snapshot: the editor renders a draft, captures it on save/cancel/rotation, and compares
+ * drafts to decide whether closing needs confirmation.
+ */
 @ActivityScoped
 class TaskDialogManager @Inject constructor() {
 
     private lateinit var activity: FragmentActivity
-    private var activeDraft: (() -> Bundle)? = null
+    private var activeDraft: (() -> TaskDraft)? = null
 
     /** Guards against rapid double taps opening two sheets at once. */
     private var sheetOpen = false
@@ -58,10 +67,12 @@ class TaskDialogManager @Inject constructor() {
     }
 
     fun saveDraft(outState: Bundle) {
-        activeDraft?.invoke()?.let { outState.putBundle("task_editor_draft", it) }
+        activeDraft?.invoke()?.let { outState.putBundle(KEY_EDITOR_DRAFT, it.toBundle()) }
+        // The activity is being recreated, so the old sheet is gone; allow draft restore to reopen it.
+        sheetOpen = false
     }
 
-    fun savedDraft(state: Bundle?): Bundle? = state?.getBundle("task_editor_draft")
+    fun savedDraft(state: Bundle?): Bundle? = state?.getBundle(KEY_EDITOR_DRAFT)
 
     /** True while an editor sheet is on screen; callers skip a second open. */
     fun isEditorOpen(): Boolean = sheetOpen
@@ -69,10 +80,11 @@ class TaskDialogManager @Inject constructor() {
     fun showAddTaskDialog(
         categories: List<Category>,
         initial: Bundle? = null,
-        onTaskAdded: suspend (Task) -> Boolean
+        onTaskAdded: suspend (Task, List<Subtask>) -> Boolean
     ) {
         showTaskEditor(
             existingTask = null,
+            existingSubtasks = emptyList(),
             categories = categories,
             initial = initial,
             onSave = onTaskAdded
@@ -82,11 +94,13 @@ class TaskDialogManager @Inject constructor() {
     fun showEditTaskDialog(
         task: Task,
         categories: List<Category>,
+        subtasks: List<Subtask> = emptyList(),
         initial: Bundle? = null,
-        onTaskUpdated: suspend (Task) -> Boolean
+        onTaskUpdated: suspend (Task, List<Subtask>) -> Boolean
     ) {
         showTaskEditor(
             existingTask = task,
+            existingSubtasks = subtasks,
             categories = categories,
             initial = initial,
             onSave = onTaskUpdated
@@ -95,9 +109,10 @@ class TaskDialogManager @Inject constructor() {
 
     private fun showTaskEditor(
         existingTask: Task?,
+        existingSubtasks: List<Subtask>,
         categories: List<Category>,
         initial: Bundle?,
-        onSave: suspend (Task) -> Boolean
+        onSave: suspend (Task, List<Subtask>) -> Boolean
     ) {
         if (sheetOpen) return
 
@@ -107,6 +122,8 @@ class TaskDialogManager @Inject constructor() {
         val titleInput = view.findViewById<EditText>(R.id.editTextTitle)
         val descInput = view.findViewById<EditText>(R.id.editTextDescription)
         val chipGroup = view.findViewById<ChipGroup>(R.id.chipGroupPriority)
+        val btnMoreOptions = view.findViewById<MaterialButton>(R.id.btnMoreOptions)
+        val advancedSection = view.findViewById<View>(R.id.advancedSection)
 
         val switchReminder = view.findViewById<MaterialSwitch>(R.id.switchReminder)
         val chipDueToday = view.findViewById<Chip>(R.id.chipDueToday)
@@ -125,8 +142,12 @@ class TaskDialogManager @Inject constructor() {
         val radioNever = view.findViewById<MaterialRadioButton>(R.id.radioNever)
         val radioEndDate = view.findViewById<MaterialRadioButton>(R.id.radioEndDate)
         val btnRecurrenceEndDate = view.findViewById<MaterialButton>(R.id.btnRecurrenceEndDate)
+        val recurrenceEndDateErrorText = view.findViewById<TextView>(R.id.recurrenceEndDateErrorText)
 
         val spinnerCategory = view.findViewById<AutoCompleteTextView>(R.id.spinnerCategory)
+        val subtaskContainer = view.findViewById<LinearLayout>(R.id.subtaskContainer)
+        val subtaskEmptyHint = view.findViewById<View>(R.id.subtaskEmptyHint)
+        val btnAddSubtask = view.findViewById<MaterialButton>(R.id.btnAddSubtask)
         val btnCancel = view.findViewById<MaterialButton>(R.id.btnCancelTask)
         val btnSave = view.findViewById<MaterialButton>(R.id.btnSaveTask)
 
@@ -147,104 +168,35 @@ class TaskDialogManager @Inject constructor() {
 
         val defaultDueChipBg = chipDueToday.chipBackgroundColor
         val selectedDueChipBg = ColorStateList.valueOf(
-            MaterialColors.getColor(
-                view,
-                com.google.android.material.R.attr.colorSecondaryContainer,
-                0
-            )
+            MaterialColors.getColor(view, com.google.android.material.R.attr.colorSecondaryContainer, 0)
         )
 
-        var dueDateMillis: Long? = existingTask?.dueDateMillis
-        var selectedDate: Long? = null
-        val defaultReminderCal = nextWholeHourCalendar()
-        var selectedHour: Int = defaultReminderCal.get(Calendar.HOUR_OF_DAY)
-        var selectedMinute: Int = defaultReminderCal.get(Calendar.MINUTE)
-        var selectedRecurrenceEndDate: Long? = existingTask?.recurrenceEndDate
-
-        if (existingTask != null) {
-            dialogTitle.setText(R.string.dialog_edit_task_title)
-            btnSave.setText(R.string.button_save)
-            titleInput.setText(existingTask.title)
-            descInput.setText(existingTask.description)
-
-            when (existingTask.priority) {
-                Priority.HIGH -> chipGroup.check(R.id.chipHigh)
-                Priority.MEDIUM -> chipGroup.check(R.id.chipMedium)
-                Priority.LOW -> chipGroup.check(R.id.chipLow)
-            }
-
-            val categoryName = categories.firstOrNull { it.id == existingTask.categoryId }?.name ?: noCategory
-            spinnerCategory.setText(categoryName, false)
-
-            if (dueDateMillis != null) {
-                val localCal = Calendar.getInstance().apply { timeInMillis = dueDateMillis!! }
-                selectedHour = localCal.get(Calendar.HOUR_OF_DAY)
-                selectedMinute = localCal.get(Calendar.MINUTE)
-                selectedDate = utcMidnightForLocalCalendar(localCal)
-                switchReminder.isChecked = true
-                reminderDetailsLayout.visibility = View.VISIBLE
-            }
-
-            val existingRecurrence = existingTask.recurrenceType
-            if (existingRecurrence != null) {
-                switchRecurring.isChecked = true
-                recurrenceDetailsLayout.visibility = View.VISIBLE
-                editRecurrenceInterval.setText(existingTask.recurrenceInterval.toString())
-
-                val typeText = when (existingRecurrence) {
-                    RecurrenceType.DAILY -> recurrenceTypes[0]
-                    RecurrenceType.WEEKLY -> recurrenceTypes[1]
-                    RecurrenceType.MONTHLY -> recurrenceTypes[2]
-                    RecurrenceType.CUSTOM -> recurrenceTypes[0]
-                }
-                spinnerRecurrenceType.setText(typeText, false)
-
-                if (selectedRecurrenceEndDate != null) {
-                    radioEndDate.isChecked = true
-                    btnRecurrenceEndDate.isEnabled = true
-                    btnRecurrenceEndDate.text = dateFormat.format(Date(selectedRecurrenceEndDate!!))
-                } else {
-                    radioNever.isChecked = true
-                    btnRecurrenceEndDate.isEnabled = false
-                }
-            } else {
-                spinnerRecurrenceType.setText(recurrenceTypes[0], false)
-                radioNever.isChecked = true
-                btnRecurrenceEndDate.isEnabled = false
-            }
-        } else {
-            dialogTitle.setText(R.string.dialog_add_task_title)
-            btnSave.setText(R.string.add)
-            chipGroup.check(R.id.chipMedium)
-            spinnerCategory.setText(noCategory, false)
-            spinnerRecurrenceType.setText(recurrenceTypes[0], false)
-            radioNever.isChecked = true
-            btnRecurrenceEndDate.isEnabled = false
+        // One snapshot drives the whole editor: restored draft, existing task, or blank new task.
+        val sourceDraft = initial?.let { TaskDraft.fromBundle(it) }
+            ?: existingTask?.let { TaskDraft.fromTask(it, existingSubtasks) }
+            ?: TaskDraft()
+        val baselineDraft = (existingTask?.let { TaskDraft.fromTask(it, existingSubtasks) } ?: TaskDraft()).let { base ->
+            base.copy(
+                categoryId = base.categoryId?.takeIf { id -> categories.any { it.id == id } },
+                recurrenceType = if (base.recurrenceType == RecurrenceType.CUSTOM) RecurrenceType.DAILY else base.recurrenceType
+            )
         }
+
+        var selectedDate: Long? = if (sourceDraft.reminderEnabled) sourceDraft.reminderDateUtcMillis else null
+        var selectedHour: Int = sourceDraft.reminderHour
+        var selectedMinute: Int = sourceDraft.reminderMinute
+        var selectedCategoryId: Int? = sourceDraft.categoryId?.takeIf { id -> categories.any { it.id == id } }
+        var selectedRecurrenceEndDate: Long? = sourceDraft.recurrenceEndDate
+        var expanded: Boolean = sourceDraft.expanded || (existingTask != null && sourceDraft.hasAdvancedContent)
 
         fun clearReminderError() {
             reminderErrorText.visibility = View.GONE
             reminderErrorText.text = null
         }
 
-        fun updateDueDateMillis() {
-            selectedDate?.let { dateMillis ->
-                // MaterialDatePicker returns UTC midnight. Extract YMD in UTC
-                // and apply it to a local Calendar to avoid timezone shifts.
-                val utcCalendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-                    timeInMillis = dateMillis
-                }
-                val localCalendar = Calendar.getInstance().apply {
-                    set(Calendar.YEAR, utcCalendar.get(Calendar.YEAR))
-                    set(Calendar.MONTH, utcCalendar.get(Calendar.MONTH))
-                    set(Calendar.DAY_OF_MONTH, utcCalendar.get(Calendar.DAY_OF_MONTH))
-                    set(Calendar.HOUR_OF_DAY, selectedHour)
-                    set(Calendar.MINUTE, selectedMinute)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                dueDateMillis = localCalendar.timeInMillis
-            }
+        fun clearRecurrenceEndDateError() {
+            recurrenceEndDateErrorText.visibility = View.GONE
+            recurrenceEndDateErrorText.text = null
         }
 
         fun updateQuickChipHighlights() {
@@ -281,9 +233,9 @@ class TaskDialogManager @Inject constructor() {
 
             datePicker.addOnPositiveButtonClickListener { selection ->
                 selectedDate = selection
-                updateDueDateMillis()
                 updateButtonTexts()
                 clearReminderError()
+                clearRecurrenceEndDateError()
             }
             datePicker.show(activity.supportFragmentManager, "DATE_PICKER")
         }
@@ -297,18 +249,157 @@ class TaskDialogManager @Inject constructor() {
             }
         }
 
+        fun applyExpanded(value: Boolean) {
+            expanded = value
+            advancedSection.visibility = if (value) View.VISIBLE else View.GONE
+            btnMoreOptions.setText(if (value) R.string.fewer_task_options else R.string.more_task_options)
+        }
+
+        fun updateSubtaskHint() {
+            subtaskEmptyHint.visibility = if (subtaskContainer.childCount == 0) View.VISIBLE else View.GONE
+        }
+
+        fun addSubtaskRow(subtask: SubtaskDraft, requestFocus: Boolean = false) {
+            val rowBinding = ItemSubtaskEditorBinding.inflate(
+                LayoutInflater.from(activity),
+                subtaskContainer,
+                false
+            )
+            rowBinding.root.tag = subtask.id
+            rowBinding.subtaskCheckbox.isChecked = subtask.isCompleted
+            rowBinding.editSubtaskTitle.setText(subtask.title)
+            rowBinding.editSubtaskTitle.hint = activity.getString(R.string.subtask_hint)
+            rowBinding.subtaskCheckbox.contentDescription = activity.getString(
+                R.string.mark_task_complete,
+                subtask.title.ifBlank { activity.getString(R.string.subtask_hint) }
+            )
+            rowBinding.btnRemoveSubtask.contentDescription = activity.getString(R.string.remove_subtask)
+            rowBinding.btnRemoveSubtask.setOnClickListener {
+                subtaskContainer.removeView(rowBinding.root)
+                updateSubtaskHint()
+            }
+            subtaskContainer.addView(rowBinding.root)
+            updateSubtaskHint()
+            if (requestFocus) {
+                rowBinding.editSubtaskTitle.requestFocus()
+                scrollChildIntoView(rowBinding.root)
+            }
+        }
+
+        fun readSubtaskRows(): List<SubtaskDraft> {
+            val rows = mutableListOf<SubtaskDraft>()
+            for (index in 0 until subtaskContainer.childCount) {
+                val row = subtaskContainer.getChildAt(index)
+                val checkbox = row.findViewById<MaterialCheckBox>(R.id.subtaskCheckbox)
+                val titleField = row.findViewById<EditText>(R.id.editSubtaskTitle)
+                rows.add(
+                    SubtaskDraft(
+                        id = row.tag as? Int ?: 0,
+                        title = titleField.text?.toString().orEmpty(),
+                        isCompleted = checkbox.isChecked
+                    )
+                )
+            }
+            return rows
+        }
+
+        fun captureDraft(): TaskDraft {
+            val priority = when (chipGroup.checkedChipId) {
+                R.id.chipHigh -> Priority.HIGH
+                R.id.chipLow -> Priority.LOW
+                else -> Priority.MEDIUM
+            }
+            val recurrenceType = when (spinnerRecurrenceType.text.toString()) {
+                recurrenceTypes[1] -> RecurrenceType.WEEKLY
+                recurrenceTypes[2] -> RecurrenceType.MONTHLY
+                else -> RecurrenceType.DAILY
+            }
+            val categoryId = TaskDraft.resolveCategoryId(
+                selectedCategoryId = selectedCategoryId,
+                displayedText = spinnerCategory.text?.toString(),
+                categories = categories,
+                noCategoryLabel = noCategory
+            )
+            return TaskDraft(
+                taskId = existingTask?.id ?: 0,
+                title = titleInput.text?.toString().orEmpty(),
+                description = descInput.text?.toString().orEmpty(),
+                priority = priority,
+                categoryId = categoryId,
+                reminderEnabled = switchReminder.isChecked,
+                reminderDateUtcMillis = selectedDate,
+                reminderHour = selectedHour,
+                reminderMinute = selectedMinute,
+                recurring = switchRecurring.isChecked,
+                recurrenceType = recurrenceType,
+                recurrenceInterval = editRecurrenceInterval.text?.toString().orEmpty(),
+                recurrenceHasEndDate = radioEndDate.isChecked,
+                recurrenceEndDate = if (radioEndDate.isChecked) selectedRecurrenceEndDate else null,
+                subtasks = readSubtaskRows(),
+                expanded = expanded
+            )
+        }
+
+        // Render the source draft into the form.
+        dialogTitle.setText(if (existingTask != null) R.string.dialog_edit_task_title else R.string.dialog_add_task_title)
+        btnSave.setText(if (existingTask != null) R.string.button_save else R.string.add)
+        titleInput.setText(sourceDraft.title)
+        descInput.setText(sourceDraft.description)
+        when (sourceDraft.priority) {
+            Priority.HIGH -> chipGroup.check(R.id.chipHigh)
+            Priority.MEDIUM -> chipGroup.check(R.id.chipMedium)
+            Priority.LOW -> chipGroup.check(R.id.chipLow)
+        }
+        val initialCategoryName = TaskDraft.resolveCategoryLabel(selectedCategoryId, categories, noCategory)
+        spinnerCategory.setText(initialCategoryName, false)
+        spinnerCategory.setOnItemClickListener { parent, _, position, _ ->
+            selectedCategoryId = if (parent.count == categoryNames.size) {
+                if (position == 0) null else categories.getOrNull(position - 1)?.id
+            } else {
+                val picked = parent.getItemAtPosition(position) as? String
+                TaskDraft.resolveCategoryId(null, picked, categories, noCategory)
+            }
+        }
+        val initialRecurrenceText = when (sourceDraft.recurrenceType) {
+            RecurrenceType.WEEKLY -> recurrenceTypes[1]
+            RecurrenceType.MONTHLY -> recurrenceTypes[2]
+            else -> recurrenceTypes[0]
+        }
+        spinnerRecurrenceType.setText(initialRecurrenceText, false)
+        editRecurrenceInterval.setText(sourceDraft.recurrenceInterval)
+        switchReminder.isChecked = sourceDraft.reminderEnabled
+        reminderDetailsLayout.visibility = if (sourceDraft.reminderEnabled) View.VISIBLE else View.GONE
+        if (sourceDraft.reminderEnabled && selectedDate == null) {
+            val futureCal = nextWholeHourCalendar()
+            selectedDate = utcMidnightForLocalCalendar(futureCal)
+            selectedHour = futureCal.get(Calendar.HOUR_OF_DAY)
+            selectedMinute = futureCal.get(Calendar.MINUTE)
+        }
+        switchRecurring.isChecked = sourceDraft.recurring
+        recurrenceDetailsLayout.visibility = if (sourceDraft.recurring) View.VISIBLE else View.GONE
+        if (sourceDraft.recurrenceHasEndDate) {
+            radioEndDate.isChecked = true
+            btnRecurrenceEndDate.isEnabled = true
+        } else {
+            radioNever.isChecked = true
+            btnRecurrenceEndDate.isEnabled = false
+        }
+        selectedRecurrenceEndDate?.let { btnRecurrenceEndDate.text = dateFormat.format(Date(it)) }
+        sourceDraft.subtasks.forEach { addSubtaskRow(it) }
+        applyExpanded(expanded)
+        updateButtonTexts()
+
         switchReminder.setOnCheckedChangeListener { _, checked ->
             clearReminderError()
+            clearRecurrenceEndDateError()
             reminderDetailsLayout.visibility = if (checked) View.VISIBLE else View.GONE
             if (!checked) {
-                dueDateMillis = null
                 selectedDate = null
             } else if (selectedDate == null) {
                 val futureCal = nextWholeHourCalendar()
                 selectedDate = utcMidnightForLocalCalendar(futureCal)
                 selectedHour = futureCal.get(Calendar.HOUR_OF_DAY)
                 selectedMinute = futureCal.get(Calendar.MINUTE)
-                updateDueDateMillis()
             }
             updateButtonTexts()
             if (checked) scrollChildIntoView(reminderDetailsLayout)
@@ -325,9 +416,9 @@ class TaskDialogManager @Inject constructor() {
             selectedHour = targetCal.get(Calendar.HOUR_OF_DAY)
             selectedMinute = targetCal.get(Calendar.MINUTE)
             switchReminder.isChecked = true
-            updateDueDateMillis()
             updateButtonTexts()
             clearReminderError()
+            clearRecurrenceEndDateError()
             scrollChildIntoView(reminderDetailsLayout)
         }
 
@@ -337,9 +428,9 @@ class TaskDialogManager @Inject constructor() {
             selectedHour = targetCal.get(Calendar.HOUR_OF_DAY)
             selectedMinute = targetCal.get(Calendar.MINUTE)
             switchReminder.isChecked = true
-            updateDueDateMillis()
             updateButtonTexts()
             clearReminderError()
+            clearRecurrenceEndDateError()
             scrollChildIntoView(reminderDetailsLayout)
         }
 
@@ -367,7 +458,6 @@ class TaskDialogManager @Inject constructor() {
             timePicker.addOnPositiveButtonClickListener {
                 selectedHour = timePicker.hour
                 selectedMinute = timePicker.minute
-                updateDueDateMillis()
                 updateButtonTexts()
                 clearReminderError()
             }
@@ -377,9 +467,10 @@ class TaskDialogManager @Inject constructor() {
         switchRecurring.setOnCheckedChangeListener { _, checked ->
             recurrenceDetailsLayout.visibility = if (checked) View.VISIBLE else View.GONE
             if (checked) {
-                scrollChildIntoView(recurrenceDetailsLayout)
+                if (expanded) scrollChildIntoView(recurrenceDetailsLayout)
             } else {
                 selectedRecurrenceEndDate = null
+                clearRecurrenceEndDateError()
                 editRecurrenceInterval.setText(R.string.default_recurrence_interval)
                 editRecurrenceInterval.error = null
                 spinnerRecurrenceType.setText(recurrenceTypes[0], false)
@@ -392,12 +483,13 @@ class TaskDialogManager @Inject constructor() {
         btnRecurrenceEndDate.setOnClickListener {
             val datePicker = MaterialDatePicker.Builder.datePicker()
                 .setTitleText(R.string.select_end_date)
-                .setSelection(selectedRecurrenceEndDate ?: MaterialDatePicker.todayInUtcMilliseconds())
+                .setSelection(selectedRecurrenceEndDate ?: captureDraft().suggestedRecurrenceEndDateUtcMillis())
                 .build()
 
             datePicker.addOnPositiveButtonClickListener { selection ->
                 selectedRecurrenceEndDate = selection
                 btnRecurrenceEndDate.text = dateFormat.format(Date(selection))
+                clearRecurrenceEndDateError()
             }
             datePicker.show(activity.supportFragmentManager, "RECURRENCE_DATE_PICKER")
         }
@@ -407,137 +499,86 @@ class TaskDialogManager @Inject constructor() {
                 R.id.radioNever -> {
                     btnRecurrenceEndDate.isEnabled = false
                     selectedRecurrenceEndDate = null
+                    clearRecurrenceEndDateError()
                     btnRecurrenceEndDate.setText(R.string.select_end_date)
                 }
                 R.id.radioEndDate -> {
                     btnRecurrenceEndDate.isEnabled = true
+                    clearRecurrenceEndDateError()
                     if (selectedRecurrenceEndDate == null) {
-                        val baseCal = Calendar.getInstance().apply {
-                            dueDateMillis?.let { timeInMillis = it }
-                            add(Calendar.MONTH, 1)
-                        }
-                        selectedRecurrenceEndDate = utcMidnightForLocalCalendar(baseCal)
+                        selectedRecurrenceEndDate = captureDraft().suggestedRecurrenceEndDateUtcMillis()
                         btnRecurrenceEndDate.text = dateFormat.format(Date(selectedRecurrenceEndDate!!))
                     }
                 }
             }
         }
 
-        updateButtonTexts()
+        btnMoreOptions.setOnClickListener {
+            applyExpanded(!expanded)
+        }
+
+        btnAddSubtask.setOnClickListener {
+            addSubtaskRow(SubtaskDraft(), requestFocus = true)
+        }
 
         val taskId = existingTask?.id ?: 0
-        val dialog = protectedDialog(view) {
-            draft(view, taskId, selectedDate, selectedHour, selectedMinute, dueDateMillis, selectedRecurrenceEndDate)
-        }
+        val dialog = protectedDialog(view, baselineDraft) { captureDraft() }
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dialog.behavior.skipCollapsed = true
 
         btnCancel.setOnClickListener { dialog.cancel() }
         btnSave.setOnClickListener {
-            val title = titleInput.text?.toString()?.trim().orEmpty()
-            if (title.isBlank()) {
+            val draft = captureDraft()
+            if (draft.normalizedTitle().isBlank()) {
                 titleInput.error = activity.getString(R.string.task_title_required)
                 titleInput.requestFocus()
+                if (!expanded && draft.expanded) applyExpanded(true)
                 return@setOnClickListener
             }
 
-            val finalDueDateMillis = if (switchReminder.isChecked) dueDateMillis else null
+            val finalDueDateMillis = draft.resolvedDueDateMillis(baselineDraft, existingTask?.dueDateMillis)
             if (finalDueDateMillis != null &&
                 finalDueDateMillis <= System.currentTimeMillis() &&
                 existingTask?.dueDateMillis != finalDueDateMillis
             ) {
                 reminderErrorText.setText(R.string.reminder_time_past)
                 reminderErrorText.visibility = View.VISIBLE
+                if (!expanded) applyExpanded(true)
                 scrollChildIntoView(reminderErrorText)
                 return@setOnClickListener
             }
 
-            var finalRecurrenceType: RecurrenceType? = null
-            var finalRecurrenceInterval = 1
-            var finalRecurrenceEndDate: Long? = null
-
-            if (switchRecurring.isChecked) {
-                finalRecurrenceType = when (spinnerRecurrenceType.text.toString()) {
-                    activity.getString(R.string.recurrence_daily) -> RecurrenceType.DAILY
-                    activity.getString(R.string.recurrence_weekly) -> RecurrenceType.WEEKLY
-                    activity.getString(R.string.recurrence_monthly) -> RecurrenceType.MONTHLY
-                    else -> RecurrenceType.DAILY
-                }
-                val interval = editRecurrenceInterval.text?.toString()?.toIntOrNull()
-                if (interval == null || interval < 1) {
-                    editRecurrenceInterval.error = activity.getString(R.string.recurrence_interval_error)
-                    editRecurrenceInterval.requestFocus()
-                    return@setOnClickListener
-                }
-                finalRecurrenceInterval = interval
-                finalRecurrenceEndDate = if (radioEndDate.isChecked) selectedRecurrenceEndDate else null
+            if (draft.recurring && draft.parsedInterval() == null) {
+                if (!expanded) applyExpanded(true)
+                editRecurrenceInterval.error = activity.getString(R.string.recurrence_interval_error)
+                editRecurrenceInterval.requestFocus()
+                return@setOnClickListener
             }
 
-            val desc = descInput.text?.toString()?.trim().orEmpty()
-            val priority = when (chipGroup.checkedChipId) {
-                R.id.chipHigh -> Priority.HIGH
-                R.id.chipMedium -> Priority.MEDIUM
-                else -> Priority.LOW
+            if (draft.recurring &&
+                draft.recurrenceHasEndDate &&
+                draft.isRecurrenceEndDateBeforeFirstOccurrence() &&
+                (draft.reminderEnabled ||
+                    existingTask?.recurrenceEndDate != draft.recurrenceEndDate ||
+                    existingTask?.dueDateMillis != finalDueDateMillis)
+            ) {
+                recurrenceEndDateErrorText.setText(R.string.recurrence_end_date_before_due)
+                recurrenceEndDateErrorText.visibility = View.VISIBLE
+                if (!expanded) applyExpanded(true)
+                scrollChildIntoView(recurrenceEndDateErrorText)
+                return@setOnClickListener
             }
-            val selectedCategory = categories.firstOrNull { it.name == spinnerCategory.text.toString() }?.id
 
-            val taskToSave = existingTask?.copy(
-                title = title,
-                description = desc,
-                priority = priority,
-                dueDateMillis = finalDueDateMillis,
-                recurrenceType = finalRecurrenceType,
-                recurrenceInterval = finalRecurrenceInterval,
-                recurrenceEndDate = finalRecurrenceEndDate,
-                categoryId = selectedCategory
-            ) ?: Task(
-                id = 0,
-                title = title,
-                description = desc,
-                priority = priority,
-                dueDateMillis = finalDueDateMillis,
-                recurrenceType = finalRecurrenceType,
-                recurrenceInterval = finalRecurrenceInterval,
-                recurrenceEndDate = finalRecurrenceEndDate,
-                categoryId = selectedCategory
-            )
-
-            submitTask(dialog, btnSave, taskToSave, onSave)
-        }
-
-        initial?.let { state ->
-            restoreFields(view, state)
-            selectedHour = state.getInt("hour", selectedHour)
-            selectedMinute = state.getInt("minute", selectedMinute)
-            selectedDate = if (state.containsKey("selectedDate")) state.getLong("selectedDate") else null
-            switchReminder.isChecked = state.getBoolean("reminder")
-            dueDateMillis = when {
-                !switchReminder.isChecked -> null
-                state.containsKey("dueDateMillis") -> state.getLong("dueDateMillis")
-                else -> null
-            }
-            if (switchReminder.isChecked && dueDateMillis == null) {
-                updateDueDateMillis()
-            }
-            updateButtonTexts()
-            switchRecurring.isChecked = state.getBoolean("recurring")
-            selectedRecurrenceEndDate =
-                if (state.containsKey("recurrenceEndDate")) state.getLong("recurrenceEndDate") else null
-            if (state.getBoolean("endDateSelected")) {
-                radioEndDate.isChecked = true
-                selectedRecurrenceEndDate?.let { btnRecurrenceEndDate.text = dateFormat.format(Date(it)) }
-            } else {
-                radioNever.isChecked = true
-            }
+            val taskToSave = draft.toTask(existingTask, finalDueDateMillis)
+            val subtasks = draft.toSubtasks(taskId)
+            submitTask(dialog, btnSave, taskToSave, subtasks, onSave)
         }
 
         if (existingTask == null && initial == null) {
             titleInput.requestFocus()
         }
 
-        activeDraft = {
-            draft(view, taskId, selectedDate, selectedHour, selectedMinute, dueDateMillis, selectedRecurrenceEndDate)
-        }
+        activeDraft = { captureDraft() }
         dialog.setOnDismissListener {
             activeDraft = null
             sheetOpen = false
@@ -546,76 +587,14 @@ class TaskDialogManager @Inject constructor() {
         dialog.show()
     }
 
-    private fun draft(
+    private fun protectedDialog(
         view: View,
-        taskId: Int,
-        selectedDate: Long?,
-        hour: Int,
-        minute: Int,
-        dueDateMillis: Long?,
-        recurrenceEndDate: Long?
-    ): Bundle = Bundle().apply {
-        val reminderChecked = view.findViewById<MaterialSwitch>(R.id.switchReminder).isChecked
-        val recurringChecked = view.findViewById<MaterialSwitch>(R.id.switchRecurring).isChecked
-        putInt("taskId", taskId)
-        putString("title", view.findViewById<EditText>(R.id.editTextTitle).text.toString())
-        putString("description", view.findViewById<EditText>(R.id.editTextDescription).text.toString())
-        putInt("priority", view.findViewById<ChipGroup>(R.id.chipGroupPriority).checkedChipId)
-        putBoolean("reminder", reminderChecked)
-        if (reminderChecked) {
-            selectedDate?.let { putLong("selectedDate", it) }
-            putInt("hour", hour)
-            putInt("minute", minute)
-            dueDateMillis?.let { putLong("dueDateMillis", it) }
-        }
-        putBoolean("recurring", recurringChecked)
-        if (recurringChecked) {
-            putString("recurrenceType", view.findViewById<AutoCompleteTextView>(R.id.spinnerRecurrenceType).text.toString())
-            putString("interval", view.findViewById<EditText>(R.id.editRecurrenceInterval).text.toString())
-            putBoolean("endDateSelected", view.findViewById<MaterialRadioButton>(R.id.radioEndDate).isChecked)
-            recurrenceEndDate?.let { putLong("recurrenceEndDate", it) }
-        }
-        putString("category", view.findViewById<AutoCompleteTextView>(R.id.spinnerCategory).text.toString())
-    }
-
-    private fun restoreFields(view: View, state: Bundle) {
-        view.findViewById<EditText>(R.id.editTextTitle).setText(state.getString("title", ""))
-        view.findViewById<EditText>(R.id.editTextDescription).setText(state.getString("description", ""))
-        view.findViewById<ChipGroup>(R.id.chipGroupPriority).check(state.getInt("priority", R.id.chipMedium))
-        state.getString("category")?.let {
-            view.findViewById<AutoCompleteTextView>(R.id.spinnerCategory).setText(it, false)
-        }
-        state.getString("recurrenceType")?.let {
-            view.findViewById<AutoCompleteTextView>(R.id.spinnerRecurrenceType).setText(it, false)
-        }
-        state.getString("interval")?.let {
-            view.findViewById<EditText>(R.id.editRecurrenceInterval).setText(it)
-        }
-    }
-
-    private fun protectedDialog(view: View, currentDraft: () -> Bundle): BottomSheetDialog =
+        baselineDraft: TaskDraft,
+        currentDraft: () -> TaskDraft
+    ): BottomSheetDialog =
         object : BottomSheetDialog(activity) {
-            private var original: Bundle? = null
-
-            override fun onStart() {
-                super.onStart()
-                original = currentDraft()
-            }
-
             override fun cancel() {
-                val before = original
-                val after = currentDraft()
-                val allKeys = before?.let { it.keySet() + after.keySet() }.orEmpty()
-                if (before == null || allKeys.all { key ->
-                        before.containsKey(key) == after.containsKey(key) && when (key) {
-                            "taskId", "priority", "hour", "minute" -> before.getInt(key) == after.getInt(key)
-                            "reminder", "recurring", "endDateSelected" -> before.getBoolean(key) == after.getBoolean(key)
-                            "selectedDate", "dueDateMillis", "recurrenceEndDate" ->
-                                before.getLong(key) == after.getLong(key)
-                            else -> before.getString(key) == after.getString(key)
-                        }
-                    }
-                ) {
+                if (baselineDraft.sameContentAs(currentDraft())) {
                     super.cancel()
                 } else {
                     MaterialAlertDialogBuilder(activity)
@@ -631,13 +610,14 @@ class TaskDialogManager @Inject constructor() {
         dialog: BottomSheetDialog,
         saveButton: MaterialButton,
         task: Task,
-        onSave: suspend (Task) -> Boolean
+        subtasks: List<Subtask>,
+        onSave: suspend (Task, List<Subtask>) -> Boolean
     ) {
         if (!saveButton.isEnabled) return
         saveButton.isEnabled = false
         activity.lifecycleScope.launch {
             try {
-                if (onSave(task) && dialog.isShowing) dialog.dismiss()
+                if (onSave(task, subtasks) && dialog.isShowing) dialog.dismiss()
             } finally {
                 saveButton.isEnabled = true
             }
@@ -671,4 +651,8 @@ class TaskDialogManager @Inject constructor() {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+
+    companion object {
+        private const val KEY_EDITOR_DRAFT = "task_editor_draft"
+    }
 }

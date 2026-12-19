@@ -10,12 +10,20 @@ import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.isRecurring
 import io.github.jwtiyar.simplertask.data.repository.TaskRepository
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
+import io.github.jwtiyar.simplertask.utils.DayProgress
+import io.github.jwtiyar.simplertask.utils.DaySummary
+import io.github.jwtiyar.simplertask.utils.TaskDateUtils
 import io.github.jwtiyar.simplertask.ui.UiEvent
 import io.github.jwtiyar.simplertask.widget.TaskWidgetProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -76,9 +84,96 @@ class TaskViewModel @Inject constructor(
     val categories: StateFlow<List<io.github.jwtiyar.simplertask.data.local.entity.Category>> = repository.getAllCategories()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    data class DashboardState(
+        val today: LocalDate = LocalDate.now(),
+        val todaySummary: DaySummary = DaySummary(),
+        val overdueCount: Int = 0,
+        val weekDays: List<io.github.jwtiyar.simplertask.utils.WeekDayState> = emptyList(),
+        val selectedDay: LocalDate? = null
+    )
+
+    // Local day browsing selected from the Today dashboard or the calendar.
+    private val _selectedDay = MutableStateFlow<LocalDate?>(null)
+    val selectedDay: StateFlow<LocalDate?> = _selectedDay.asStateFlow()
+
+    private data class DayAnchor(
+        val date: LocalDate = LocalDate.now(),
+        val zone: ZoneId = ZoneId.systemDefault()
+    )
+
+    private val dayAnchorFlow = MutableStateFlow(DayAnchor())
+
+    /** Daily progress, overdue count and the week strip for the Today dashboard. */
+    val dashboardState: StateFlow<DashboardState> = combine(dayAnchorFlow, _selectedDay) { anchor, selected ->
+        anchor to selected
+    }.flatMapLatest { (anchor, selected) ->
+        val day = TaskDateUtils.dayBounds(anchor.date, anchor.zone)
+        val week = TaskDateUtils.weekBounds(anchor.date, Locale.getDefault(), anchor.zone)
+        combine(
+            repository.observeDayCounts(day.startInclusive, day.endExclusive),
+            repository.observeOverdueCount(day.startInclusive),
+            repository.observeTasksBetween(week.startInclusive, week.endExclusive)
+        ) { counts, overdue, weekTasks ->
+            val summaries = DayProgress.summariesByDate(weekTasks, anchor.zone)
+            DashboardState(
+                today = anchor.date,
+                todaySummary = DaySummary(counts.total, counts.completed),
+                overdueCount = overdue,
+                weekDays = DayProgress.weekState(TaskDateUtils.weekDays(anchor.date), summaries, anchor.date, selected),
+                selectedDay = selected
+            )
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        DashboardState(today = LocalDate.now(), weekDays = emptyList())
+    )
+
+    /** Selects a local day for browsing, or null to return to the regular task list. */
+    fun selectDay(date: LocalDate?) {
+        _selectedDay.value = date
+    }
+
+    /** Re-anchors the dashboard when the local date or timezone changes. */
+    fun refreshToday(
+        date: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ) {
+        dayAnchorFlow.value = DayAnchor(date, zone)
+    }
+
+    fun getPagedTasksForDay(
+        day: LocalDate,
+        filter: TaskFilter = TaskFilter.ALL
+    ): Flow<androidx.paging.PagingData<Task>> {
+        val scope = TaskRepository.TaskScope.valueOf(filter.name)
+        return dayAnchorFlow
+            .map { it.zone }
+            .distinctUntilChanged()
+            .flatMapLatest { zone ->
+                val bounds = TaskDateUtils.dayBounds(day, zone)
+                repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive, scope)
+            }
+    }
+
+    /** Per-day task counts for all 42 cells in the calendar month grid, including adjacent-month padding days. */
+    fun observeMonthSummaries(
+        month: YearMonth,
+        locale: Locale = Locale.getDefault()
+    ): Flow<Map<LocalDate, DaySummary>> = dayAnchorFlow
+        .map { it.zone }
+        .distinctUntilChanged()
+        .flatMapLatest { zone ->
+            val bounds = TaskDateUtils.monthGridBounds(month, locale, zone)
+            repository.observeTasksBetween(bounds.startInclusive, bounds.endExclusive)
+                .map { DayProgress.summariesByDate(it, zone) }
+        }
+
     suspend fun getCategoriesForEditor() = repository.getAllCategories().first()
 
     suspend fun getTaskForEditor(id: Int): Task? = repository.getTaskById(id.toLong())
+
+    suspend fun getSubtasksForEditor(taskId: Int): List<Subtask> = repository.getSubtasksForTask(taskId)
 
     // Paginated data flow - observes the global filter from uiState
     val pagedTasks: Flow<androidx.paging.PagingData<Task>> = combine(
@@ -227,6 +322,25 @@ class TaskViewModel @Inject constructor(
         postSnackbar(errorText(R.string.error_update_task_detail, e))
         false
     }
+
+    /** Creates a task together with its checklist and reports success. */
+    suspend fun createTaskWithSubtasks(task: Task, subtasks: List<Subtask>): Boolean = try {
+        taskLifecycle.createWithSubtasks(task, subtasks)
+        val msgRes = if (task.isRecurring()) R.string.recurring_task_added_toast else R.string.task_added_toast
+        postToast(application.getString(msgRes))
+        true
+    } catch (e: Exception) {
+        postSnackbar(errorText(R.string.error_add_task_detail, e))
+        false
+    }
+
+    /** Saves a task and replaces its checklist atomically. */
+    suspend fun saveTaskWithSubtasks(task: Task, subtasks: List<Subtask>): Boolean = try {
+        taskLifecycle.saveWithSubtasks(task, subtasks)
+    } catch (e: Exception) {
+        postSnackbar(errorText(R.string.error_update_task_detail, e))
+        false
+    }
     
     /**
      * Update an existing task
@@ -309,12 +423,17 @@ class TaskViewModel @Inject constructor(
         }
     }
 
-    suspend fun deleteTaskForUndo(task: Task): Boolean = try {
+    suspend fun deleteTaskForUndo(task: Task): io.github.jwtiyar.simplertask.task.TaskLifecycle.DeletedTask? = try {
         taskLifecycle.delete(task.id.toLong())
-        true
     } catch (e: Exception) {
         postSnackbar(errorText(R.string.error_delete_task_detail, e))
-        false
+        null
+    }
+
+    fun restoreDeletedTask(deleted: io.github.jwtiyar.simplertask.task.TaskLifecycle.DeletedTask) {
+        launchWithError({ postSnackbar(errorText(R.string.error_restore_task_detail, it)) }) {
+            taskLifecycle.restore(deleted)
+        }
     }
 
     /**
@@ -332,8 +451,20 @@ class TaskViewModel @Inject constructor(
      */
     fun resetAllTasks() {
         launchWithError({ postSnackbar(errorText(R.string.error_reset_tasks_detail, it)) }) {
-            taskLifecycle.resetCompleted()
-            postToast(application.getString(R.string.all_tasks_marked_pending))
+            val snapshot = taskLifecycle.resetCompleted()
+            postSnackbar(
+                message = application.getString(R.string.all_tasks_marked_pending),
+                actionLabel = application.getString(R.string.undo),
+                action = {
+                    viewModelScope.launch {
+                        try {
+                            taskLifecycle.undoResetCompleted(snapshot)
+                        } catch (e: Exception) {
+                            postSnackbar(errorText(R.string.error_reset_tasks_detail, e))
+                        }
+                    }
+                }
+            )
         }
     }
     

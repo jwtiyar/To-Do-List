@@ -1,16 +1,22 @@
 package io.github.jwtiyar.simplertask.data.repository
 
 import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.entity.isRecurring
 import io.github.jwtiyar.simplertask.data.local.entity.getNextDueDate
 import io.github.jwtiyar.simplertask.data.local.dao.TaskDao
+import io.github.jwtiyar.simplertask.data.local.dao.TaskListRow
+import io.github.jwtiyar.simplertask.data.local.dao.DayCounts
 import io.github.jwtiyar.simplertask.data.local.dao.CategoryDao
+import io.github.jwtiyar.simplertask.data.local.dao.SubtaskDao
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import androidx.paging.map
 import androidx.sqlite.db.SimpleSQLiteQuery
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -26,8 +32,25 @@ import javax.inject.Inject
  */
 class TaskRepository @Inject constructor(
     private val taskDao: TaskDao,
-    private val categoryDao: CategoryDao
+    private val categoryDao: CategoryDao,
+    private val subtaskDao: SubtaskDao
 ) {
+    constructor(taskDao: TaskDao, categoryDao: CategoryDao) : this(
+        taskDao,
+        categoryDao,
+        object : SubtaskDao {
+            override fun getSubtasks(taskId: Int): Flow<List<Subtask>> = throw UnsupportedOperationException("SubtaskDao not configured")
+            override suspend fun getSubtasksForTask(taskId: Int): List<Subtask> = emptyList()
+            override suspend fun insertSubtask(subtask: Subtask): Long = throw UnsupportedOperationException("SubtaskDao not configured")
+            override suspend fun insertSubtasks(subtasks: List<Subtask>) = throw UnsupportedOperationException("SubtaskDao not configured")
+            override suspend fun updateSubtask(subtask: Subtask): Int = throw UnsupportedOperationException("SubtaskDao not configured")
+            override suspend fun deleteSubtask(subtask: Subtask) = throw UnsupportedOperationException("SubtaskDao not configured")
+            override suspend fun deleteById(id: Int) = throw UnsupportedOperationException("SubtaskDao not configured")
+            override suspend fun deleteForTask(taskId: Int) = throw UnsupportedOperationException("SubtaskDao not configured")
+            override suspend fun getAllSubtasksForBackup(): List<Subtask> = emptyList()
+            override suspend fun clearAllSubtasks() = throw UnsupportedOperationException("SubtaskDao not configured")
+        }
+    )
     // Optimized paging configuration for smooth scrolling and memory efficiency
     private val pagingConfig = PagingConfig(
         pageSize = 20,                    // Load 20 items per page
@@ -42,7 +65,43 @@ class TaskRepository @Inject constructor(
 
     fun pageTasks(scope: TaskScope, order: TaskOrder, categoryId: Int? = null): Flow<PagingData<Task>> {
         val query = sortedTaskQuery(scope, order, categoryId)
-        return Pager(pagingConfig) { taskDao.pagingSortedTasks(query) }.flow
+        return Pager(pagingConfig) { taskDao.pagingSortedTaskRows(query) }.flow
+            .map { pagingData -> pagingData.map(TaskListRow::toTask) }
+    }
+
+    fun pageTasksForDay(
+        startInclusive: Long,
+        endExclusive: Long,
+        scope: TaskScope = TaskScope.ALL
+    ): Flow<PagingData<Task>> {
+        val completed = when (scope) {
+            TaskScope.PENDING -> false
+            TaskScope.COMPLETED -> true
+            else -> null
+        }
+        return Pager(pagingConfig) {
+            taskDao.pagingTasksForDay(startInclusive, endExclusive, completed)
+        }.flow
+            .map { pagingData -> pagingData.map(TaskListRow::toTask) }
+    }
+
+    fun observeDayCounts(startInclusive: Long, endExclusive: Long): Flow<DayCounts> =
+        taskDao.observeDayCounts(startInclusive, endExclusive)
+
+    fun observeOverdueCount(dayStartInclusive: Long): Flow<Int> =
+        taskDao.observeOverdueCount(dayStartInclusive)
+
+    fun observeTasksBetween(startInclusive: Long, endExclusive: Long): Flow<List<Task>> =
+        taskDao.observeTasksBetween(startInclusive, endExclusive)
+
+    fun getSubtasks(taskId: Int): Flow<List<Subtask>> = subtaskDao.getSubtasks(taskId)
+
+    suspend fun getSubtasksForTask(taskId: Int): List<Subtask> = withContext(Dispatchers.IO) {
+        subtaskDao.getSubtasksForTask(taskId)
+    }
+
+    suspend fun getAllSubtasksForBackup(): List<Subtask> = withContext(Dispatchers.IO) {
+        subtaskDao.getAllSubtasksForBackup()
     }
 
     fun sortedTaskQuery(scope: TaskScope, order: TaskOrder, categoryId: Int? = null): SimpleSQLiteQuery {
@@ -61,7 +120,10 @@ class TaskRepository @Inject constructor(
             TaskOrder.PRIORITY -> "CASE priority WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END, id DESC"
         }
         val args = if (scope == TaskScope.CATEGORY && categoryId != null) arrayOf<Any>(categoryId) else emptyArray()
-        return SimpleSQLiteQuery("SELECT * FROM task WHERE $where ORDER BY $ordering", args)
+        val projection = """task.*,
+            (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id) AS subtask_total,
+            (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id AND subtask.isCompleted = 1) AS subtask_done"""
+        return SimpleSQLiteQuery("SELECT $projection FROM task WHERE $where ORDER BY $ordering", args)
     }
 
     // Paginated data flows for efficient UI rendering
@@ -125,7 +187,8 @@ class TaskRepository @Inject constructor(
             enablePlaceholders = false,
             maxSize = 150
         )
-        return Pager(searchConfig) { taskDao.searchTasksPaged("%$query%") }.flow
+        return Pager(searchConfig) { taskDao.searchTaskRowsPaged("%$query%") }.flow
+            .map { pagingData -> pagingData.map(TaskListRow::toTask) }
     }
 
     // Keep one non-paginated method only for backup operations
@@ -149,8 +212,12 @@ class TaskRepository @Inject constructor(
     suspend fun deleteTask(task: Task) = withContext(Dispatchers.IO) { taskDao.deleteTask(task) }
     /** Delete all tasks marked completed (non-archived). */
     suspend fun deleteCompletedTasks() = withContext(Dispatchers.IO) { taskDao.deleteCompletedTasks() }
-    /** Reset all tasks to pending (clears completion flag). */
-    suspend fun resetAllTasksToPending() = withContext(Dispatchers.IO) { taskDao.resetAllTasksToPending() }
+    /** Reset all tasks and checklist items to pending. Returns what changed so it can be undone. */
+    suspend fun resetAllTasksToPending(): io.github.jwtiyar.simplertask.data.local.dao.CompletionSnapshot =
+        withContext(Dispatchers.IO) { taskDao.resetAllTasksToPending() }
+    /** Re-apply completion flags captured by [resetAllTasksToPending]. */
+    suspend fun restoreCompletion(snapshot: io.github.jwtiyar.simplertask.data.local.dao.CompletionSnapshot) =
+        withContext(Dispatchers.IO) { taskDao.restoreCompletion(snapshot) }
     /** Toggle completion flag and persist. */
     suspend fun toggleTaskCompletion(task: Task) = withContext(Dispatchers.IO) { taskDao.updateTask(task.copy(isCompleted = !task.isCompleted)) }
     /** Toggle saved flag and persist. */

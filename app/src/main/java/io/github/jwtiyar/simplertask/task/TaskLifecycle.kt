@@ -3,7 +3,9 @@ package io.github.jwtiyar.simplertask.task
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.TaskDatabase
+import io.github.jwtiyar.simplertask.data.local.dao.CompletionSnapshot
 import io.github.jwtiyar.simplertask.data.backup.BackupManager
 import androidx.room.withTransaction
 import io.github.jwtiyar.simplertask.data.repository.TaskRepository
@@ -18,11 +20,18 @@ class TaskLifecycle @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: TaskDatabase
 ) {
+    /** Persisted task and checklist rows captured atomically on delete so undo can restore them. */
+    data class DeletedTask(
+        val task: Task,
+        val subtasks: List<Subtask> = emptyList()
+    )
+
     suspend fun backupData(): BackupManager.BackupData = database.withTransaction {
         BackupManager.BackupData(
             tasks = database.taskDao().getAllTasksForBackup(),
             categories = database.categoryDao().getAllCategoriesForBackup(),
-            includesCategories = true
+            includesCategories = true,
+            subtasks = database.subtaskDao().getAllSubtasksForBackup()
         )
     }
 
@@ -36,6 +45,14 @@ class TaskLifecycle @Inject constructor(
         }
         require(data.categories.map { it.id }.distinct().size == data.categories.size) {
             "Backup contains duplicate category IDs"
+        }
+        val incomingTaskIds = data.tasks.map { it.id }.toSet()
+        require(data.subtasks.map { it.id }.filter { it > 0 }.distinct().size ==
+            data.subtasks.map { it.id }.filter { it > 0 }.size) {
+            "Backup contains duplicate subtask IDs"
+        }
+        require(data.subtasks.all { it.taskId in incomingTaskIds }) {
+            "Backup contains a checklist item referencing a missing task"
         }
 
         val before = if (replaceExisting) repository.getAllTasksForBackup() else emptyList()
@@ -68,12 +85,64 @@ class TaskLifecycle @Inject constructor(
                 if (existing != null) {
                     consumedExistingIds.add(existing.id)
                     taskIds[task.id] = existing.id
+                    val incomingChildren = data.subtasks
+                        .filter { it.taskId == task.id }
+                        .sortedWith(compareBy<Subtask> { it.sortOrder }.thenBy { it.id })
+                    if (incomingChildren.isNotEmpty()) {
+                        val subtaskDao = database.subtaskDao()
+                        val existingChildren = subtaskDao.getSubtasksForTask(existing.id)
+                        val consumedSubtasks = mutableSetOf<Int>()
+                        val matchedIncomingIndices = mutableSetOf<Int>()
+
+                        // Pass 1: match exact (title, isCompleted) pairs first so mixed duplicate titles keep their states.
+                        incomingChildren.forEachIndexed { index, incoming ->
+                            val exact = existingChildren.firstOrNull {
+                                it.id !in consumedSubtasks &&
+                                    it.title == incoming.title &&
+                                    it.isCompleted == incoming.isCompleted
+                            }
+                            if (exact != null) {
+                                consumedSubtasks.add(exact.id)
+                                matchedIncomingIndices.add(index)
+                            }
+                        }
+
+                        // Pass 2: reconcile remaining incoming items by title or insert as missing.
+                        var nextSortOrder = (existingChildren.maxOfOrNull { it.sortOrder } ?: -1) + 1
+                        val missingChildren = mutableListOf<Subtask>()
+                        incomingChildren.forEachIndexed { index, incoming ->
+                            if (index in matchedIncomingIndices) return@forEachIndexed
+                            val byTitle = existingChildren.firstOrNull {
+                                it.id !in consumedSubtasks && it.title == incoming.title
+                            }
+                            if (byTitle != null) {
+                                consumedSubtasks.add(byTitle.id)
+                                if (!byTitle.isCompleted && incoming.isCompleted) {
+                                    subtaskDao.updateSubtask(byTitle.copy(isCompleted = true))
+                                }
+                            } else {
+                                missingChildren.add(
+                                    incoming.copy(id = 0, taskId = existing.id, sortOrder = nextSortOrder++)
+                                )
+                            }
+                        }
+                        if (missingChildren.isNotEmpty()) {
+                            subtaskDao.insertSubtasks(missingChildren)
+                        }
+                    }
                 } else {
                     // Legacy backups did not carry category records; keep their tasks uncategorized.
                     val row = task.copy(id = 0, parentTaskId = null, categoryId = categoryId, notificationId = null)
                     val id = database.taskDao().insertTask(row).toInt()
                     taskIds[task.id] = id
                     newlyInserted.add(task to row.copy(id = id))
+                    val children = data.subtasks
+                        .filter { it.taskId == task.id }
+                        .sortedWith(compareBy<Subtask> { it.sortOrder }.thenBy { it.id })
+                        .mapIndexed { index, subtask ->
+                            subtask.copy(id = 0, taskId = id, sortOrder = index)
+                        }
+                    if (children.isNotEmpty()) database.subtaskDao().insertSubtasks(children)
                 }
             }
             newlyInserted.map { (originalTask, insertedRow) ->
@@ -114,12 +183,67 @@ class TaskLifecycle @Inject constructor(
             existing.recurrenceInterval == incoming.recurrenceInterval &&
             existing.recurrenceEndDate == incoming.recurrenceEndDate &&
             existing.categoryId == mappedCategoryId
-    suspend fun create(task: Task): Task {
-        val id = repository.insertTask(task)
-        val inserted = task.copy(id = id.toInt())
+
+    suspend fun create(task: Task): Task = createWithSubtasks(task, emptyList())
+
+    suspend fun createWithSubtasks(task: Task, subtasks: List<Subtask>): Task {
+        val inserted = database.withTransaction {
+            val id = repository.insertTask(task)
+            val saved = task.copy(id = id.toInt())
+            val children = subtasks
+                .filter { it.title.isNotBlank() }
+                .mapIndexed { index, subtask ->
+                    subtask.copy(id = 0, taskId = saved.id, sortOrder = index)
+                }
+            if (children.isNotEmpty()) database.subtaskDao().insertSubtasks(children)
+            saved
+        }
         reminders.scheduleNotification(inserted)
         TaskWidgetProvider.updateAllWidgets(context)
         return inserted
+    }
+
+    suspend fun saveWithSubtasks(task: Task, subtasks: List<Subtask>): Boolean {
+        val previous = database.withTransaction {
+            val existingTask = database.taskDao().getTaskById(task.id.toLong()) ?: return@withTransaction null
+            val updated = database.taskDao().updateTask(task)
+            if (updated == 0) return@withTransaction null
+            val subtaskDao = database.subtaskDao()
+            val existingById = subtaskDao.getSubtasksForTask(task.id).associateBy { it.id }
+            val normalized = subtasks
+                .filter { it.title.isNotBlank() }
+                .mapIndexed { index, subtask ->
+                    subtask.copy(
+                        taskId = task.id,
+                        title = subtask.title.trim(),
+                        sortOrder = index
+                    )
+                }
+            val keptIds = mutableSetOf<Int>()
+            val toInsert = mutableListOf<Subtask>()
+            for (item in normalized) {
+                val existing = if (item.id > 0 && item.id !in keptIds) existingById[item.id] else null
+                if (existing != null) {
+                    keptIds.add(existing.id)
+                    if (existing != item) {
+                        subtaskDao.updateSubtask(item)
+                    }
+                } else {
+                    toInsert.add(item.copy(id = 0))
+                }
+            }
+            existingById.keys
+                .filter { it !in keptIds }
+                .forEach { subtaskDao.deleteById(it) }
+            if (toInsert.isNotEmpty()) {
+                subtaskDao.insertSubtasks(toInsert)
+            }
+            existingTask
+        } ?: return false
+        reminders.cancelNotification(previous)
+        reminders.scheduleNotification(task)
+        TaskWidgetProvider.updateAllWidgets(context)
+        return true
     }
 
     suspend fun complete(id: Long): Long? {
@@ -154,15 +278,31 @@ class TaskLifecycle @Inject constructor(
         TaskWidgetProvider.updateAllWidgets(context)
     }
 
-    suspend fun delete(id: Long) {
-        val task = repository.getTaskById(id) ?: return
-        repository.deleteTask(task)
-        reminders.cancelNotification(task)
+    suspend fun delete(id: Long): DeletedTask? {
+        val deleted = database.withTransaction {
+            val task = database.taskDao().getTaskById(id) ?: return@withTransaction null
+            val children = database.subtaskDao().getSubtasksForTask(task.id)
+            database.taskDao().deleteTask(task)
+            DeletedTask(task, children)
+        } ?: return null
+        reminders.cancelNotification(deleted.task)
         TaskWidgetProvider.updateAllWidgets(context)
+        return deleted
     }
 
-    suspend fun restore(task: Task) {
-        database.taskDao().insertRestoredTask(task)
+    suspend fun restore(deleted: DeletedTask) = restore(deleted.task, deleted.subtasks)
+
+    suspend fun restore(task: Task, subtasks: List<Subtask> = emptyList()) {
+        database.withTransaction {
+            database.taskDao().insertRestoredTask(task)
+            if (subtasks.isNotEmpty()) {
+                database.subtaskDao().insertSubtasks(
+                    subtasks.mapIndexed { index, child ->
+                        child.copy(id = 0, taskId = task.id, sortOrder = index)
+                    }
+                )
+            }
+        }
         reminders.scheduleNotification(task)
         TaskWidgetProvider.updateAllWidgets(context)
     }
@@ -180,10 +320,20 @@ class TaskLifecycle @Inject constructor(
         TaskWidgetProvider.updateAllWidgets(context)
     }
 
-    suspend fun resetCompleted() {
+    suspend fun resetCompleted(): CompletionSnapshot {
         val completed = repository.getAllTasksForBackup().filter { it.isCompleted && !it.isArchived }
-        repository.resetAllTasksToPending()
+        val snapshot = repository.resetAllTasksToPending()
         completed.forEach { reminders.scheduleNotification(it.copy(isCompleted = false)) }
+        TaskWidgetProvider.updateAllWidgets(context)
+        return snapshot
+    }
+
+    suspend fun undoResetCompleted(snapshot: CompletionSnapshot) {
+        repository.restoreCompletion(snapshot)
+        val restoredIds = snapshot.taskIds.toSet()
+        repository.getAllTasksForBackup()
+            .filter { it.id in restoredIds }
+            .forEach(reminders::cancelNotification)
         TaskWidgetProvider.updateAllWidgets(context)
     }
 }

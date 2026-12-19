@@ -224,10 +224,29 @@ class TaskPagingAdapter(
                 binding.taskScheduledTime.visibility = View.GONE
             }
 
+            if (task.subtaskTotal > 0) {
+                binding.subtaskProgressContainer.visibility = View.VISIBLE
+                binding.subtaskProgressText.text = context.getString(
+                    R.string.subtask_progress,
+                    task.subtaskDone,
+                    task.subtaskTotal
+                )
+                binding.subtaskProgressText.contentDescription = context.getString(
+                    R.string.subtask_progress_description,
+                    task.subtaskDone,
+                    task.subtaskTotal
+                )
+                binding.subtaskProgressIcon.visibility =
+                    if (task.subtaskDone >= task.subtaskTotal) View.VISIBLE else View.INVISIBLE
+            } else {
+                binding.subtaskProgressContainer.visibility = View.GONE
+            }
+
             val hasMetadata = binding.taskScheduledTime.visibility == View.VISIBLE ||
                 binding.chipPriority.visibility == View.VISIBLE ||
                 binding.iconRecurring.visibility == View.VISIBLE ||
-                binding.categoryContainer.visibility == View.VISIBLE
+                binding.categoryContainer.visibility == View.VISIBLE ||
+                binding.subtaskProgressContainer.visibility == View.VISIBLE
             binding.metadataContainer.visibility = if (hasMetadata) View.VISIBLE else View.GONE
 
             updateVisualState(task)

@@ -37,6 +37,12 @@ data class Task(
     var parentTaskId: Int? = null, // ID of the original recurring task
     var categoryId: Int? = null // Reference to Category.id
 ) {
+    // Projected checklist counts for list rows (not stored on the task table).
+    @androidx.room.Ignore
+    var subtaskTotal: Int = 0
+
+    @androidx.room.Ignore
+    var subtaskDone: Int = 0
     /**
      * Custom equals implementation that compares all fields except notificationId
      * as it's used for internal notification tracking and shouldn't affect task equality
@@ -60,6 +66,8 @@ data class Task(
         if (recurrenceEndDate != other.recurrenceEndDate) return false
         if (parentTaskId != other.parentTaskId) return false
         if (categoryId != other.categoryId) return false
+        if (subtaskTotal != other.subtaskTotal) return false
+        if (subtaskDone != other.subtaskDone) return false
 
         return true
     }
@@ -81,6 +89,8 @@ data class Task(
         result = 31 * result + (recurrenceEndDate?.hashCode() ?: 0)
         result = 31 * result + (parentTaskId ?: 0)
         result = 31 * result + (categoryId ?: 0)
+        result = 31 * result + subtaskTotal
+        result = 31 * result + subtaskDone
         return result
     }
 }

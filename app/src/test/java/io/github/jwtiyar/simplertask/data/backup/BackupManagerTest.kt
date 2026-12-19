@@ -7,11 +7,13 @@ import io.github.jwtiyar.simplertask.data.local.entity.Priority
 import io.github.jwtiyar.simplertask.data.local.entity.Category
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.mockk.mockk
 import io.mockk.every
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -149,5 +151,61 @@ class BackupManagerTest {
         assertEquals(1, imported.size)
         assertEquals("Legacy Task", imported.first().title)
         assertEquals(Priority.MEDIUM, imported.first().priority)
+    }
+
+    @Test
+    fun `encrypted backup roundtrips checklist subtasks and keeps order`() = runTest {
+        val task = sampleTasks.first()
+        val subtasks = listOf(
+            Subtask(id = 4, taskId = task.id, title = "Second step", isCompleted = true, sortOrder = 1),
+            Subtask(id = 2, taskId = task.id, title = "First step", isCompleted = false, sortOrder = 0)
+        )
+
+        val exported = backupManager.exportBackup(
+            BackupManager.BackupData(listOf(task), emptyList(), includesCategories = false, subtasks = subtasks),
+            "password".toCharArray()
+        )
+        val restored = backupManager.importBackup(exported, "password".toCharArray())
+
+        assertEquals(listOf(task), restored.tasks)
+        assertEquals(listOf("First step", "Second step"), restored.subtasks.map { it.title })
+        assertEquals(listOf(false, true), restored.subtasks.map { it.isCompleted })
+        assertEquals(listOf(0, 1), restored.subtasks.map { it.sortOrder })
+    }
+
+    @Test
+    fun `legacy plaintext backup without subtasks stays compatible`() = runTest {
+        val legacy = JSONObject()
+            .put("version", 1)
+            .put("created_at", System.currentTimeMillis())
+            .put(
+                "tasks", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", 3)
+                        .put("title", "Legacy Task")
+                        .put("description", "legacy")
+                        .put("is_completed", false)
+                        .put("is_saved", false)
+                        .put("is_archived", false)
+                        .put("due_date_millis", JSONObject.NULL)
+                        .put("notification_id", JSONObject.NULL)
+                        .put("priority", "MEDIUM")
+                )
+            )
+            .toString()
+
+        val restored = backupManager.importBackup(legacy, null)
+
+        assertEquals(1, restored.tasks.size)
+        assertTrue(restored.subtasks.isEmpty())
+        assertFalse(restored.includesCategories)
+    }
+
+    @Test
+    fun `backup omits subtasks key for tasks without a checklist`() {
+        val json = backupManager.serializeTasksJson(listOf(sampleTasks.first()), emptyList(), emptyList())
+        val taskJson = json.getJSONArray("tasks").getJSONObject(0)
+
+        assertFalse(taskJson.has("subtasks"))
     }
 }
