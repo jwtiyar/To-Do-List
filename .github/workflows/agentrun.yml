@@ -95,7 +95,10 @@ jobs:
 
             case "$VERDICT" in
               no_issues)
-                printf 'No new issues 🎉\n' > "$COMMENT"
+                {
+                  printf 'No new issues 🎉\n'
+                  echo "<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+                } > "$COMMENT"
                 ;;
               issues_found)
                 {
@@ -128,7 +131,15 @@ jobs:
               exit 0
             fi
 
-            gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT"
+            MARKER="<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+            EXISTING=$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate --slurp \
+              | MARKER="$MARKER" jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | contains($ENV.MARKER))) | .id] | .[0] // empty')
+            if [ -n "$EXISTING" ]; then
+              gh api --method PATCH "repos/$REPOSITORY/issues/comments/$EXISTING" \
+                --field body=@"$COMMENT" > /dev/null
+            else
+              gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT" > /dev/null
+            fi
             {
               echo "run_id=$RUN_ID"
               echo "run_url=$RUN_URL"
