@@ -10,6 +10,9 @@ import io.github.jwtiyar.simplertask.data.local.dao.TaskListRow
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.data.repository.TaskRepository
+import io.github.jwtiyar.simplertask.service.NotificationHelper
+import io.github.jwtiyar.simplertask.task.TaskLifecycle
 import io.github.jwtiyar.simplertask.utils.TaskDateUtils
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -236,5 +239,86 @@ class TaskChecklistTest {
         db.taskDao().deleteTask(saved)
 
         assertTrue(db.subtaskDao().getSubtasksForTask(taskId).isEmpty())
+    }
+
+    @Test
+    fun dayPaging_limitsResultsToHalfOpenDateRangeAndCompletionFilter() = runBlocking {
+        val targetDay = LocalDate.now().plusDays(3)
+        val bounds = TaskDateUtils.dayBounds(targetDay)
+        db.taskDao().insertTask(
+            Task(title = "Earlier pending", description = "", isCompleted = false, dueDateMillis = bounds.startInclusive - 60_000L)
+        )
+        db.taskDao().insertTask(
+            Task(title = "Day pending", description = "", isCompleted = false, dueDateMillis = bounds.startInclusive)
+        )
+        db.taskDao().insertTask(
+            Task(title = "Day completed", description = "", isCompleted = true, dueDateMillis = bounds.endExclusive - 1L)
+        )
+        db.taskDao().insertTask(
+            Task(title = "Next midnight", description = "", isCompleted = false, dueDateMillis = bounds.endExclusive)
+        )
+
+        suspend fun loadTitles(completed: Boolean?): List<String> {
+            val result = db.taskDao().pagingTasksForDay(bounds.startInclusive, bounds.endExclusive, completed)
+                .load(PagingSource.LoadParams.Refresh(null, 10, false))
+            assertTrue(result is PagingSource.LoadResult.Page)
+            return (result as PagingSource.LoadResult.Page<Int, TaskListRow>).data.map { it.task.title }
+        }
+
+        assertEquals(listOf("Day pending", "Day completed"), loadTitles(null))
+        assertEquals(listOf("Day pending"), loadTitles(false))
+        assertEquals(listOf("Day completed"), loadTitles(true))
+    }
+
+    @Test
+    fun saveWithSubtasks_preservesSubtaskIdsAcrossEditsAndAllowsResetUndo() = runBlocking {
+        val lifecycle = TaskLifecycle(
+            TaskRepository(db.taskDao(), db.categoryDao(), db.subtaskDao()),
+            NotificationHelper(context),
+            context,
+            db
+        )
+        val task = lifecycle.createWithSubtasks(
+            Task(title = "Checklist task", description = "", isCompleted = true),
+            listOf(
+                Subtask(taskId = 0, title = "Step 1", isCompleted = true, sortOrder = 0),
+                Subtask(taskId = 0, title = "Step 2", isCompleted = true, sortOrder = 1)
+            )
+        )
+        val originalSubtasks = db.subtaskDao().getSubtasksForTask(task.id)
+        val step1Id = originalSubtasks[0].id
+        val step2Id = originalSubtasks[1].id
+
+        val snapshot = lifecycle.resetCompleted()
+        assertTrue(db.subtaskDao().getSubtasksForTask(task.id).none { it.isCompleted })
+
+        // Title-only edit keeps both subtask IDs intact so undo restores completion.
+        val resetTask = db.taskDao().getTaskById(task.id.toLong())!!
+        val resetSubtasks = db.subtaskDao().getSubtasksForTask(task.id)
+        assertTrue(lifecycle.saveWithSubtasks(resetTask.copy(title = "Renamed task"), resetSubtasks))
+        val afterTitleEdit = db.subtaskDao().getSubtasksForTask(task.id)
+        assertEquals(listOf(step1Id, step2Id), afterTitleEdit.map { it.id })
+
+        lifecycle.undoResetCompleted(snapshot)
+        val afterUndo = db.subtaskDao().getSubtasksForTask(task.id)
+        assertTrue(afterUndo.all { it.isCompleted })
+        assertEquals(listOf(step1Id, step2Id), afterUndo.map { it.id })
+
+        // Updating one row, deleting another and adding a new row preserves the surviving ID.
+        assertTrue(
+            lifecycle.saveWithSubtasks(
+                db.taskDao().getTaskById(task.id.toLong())!!,
+                listOf(
+                    afterUndo[0].copy(title = "Step 1 updated", isCompleted = false),
+                    Subtask(id = 0, taskId = task.id, title = "Step 3", isCompleted = false, sortOrder = 1)
+                )
+            )
+        )
+        val reconciled = db.subtaskDao().getSubtasksForTask(task.id)
+        assertEquals(2, reconciled.size)
+        assertEquals(step1Id, reconciled[0].id)
+        assertEquals("Step 1 updated", reconciled[0].title)
+        assertEquals("Step 3", reconciled[1].title)
+        assertTrue(reconciled[1].id != step2Id)
     }
 }

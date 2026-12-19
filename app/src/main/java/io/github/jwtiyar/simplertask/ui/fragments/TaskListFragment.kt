@@ -326,7 +326,7 @@ class TaskListFragment : Fragment() {
 
                             if (browsingDay != null) {
                                 updateEmptyStateForDay(browsingDay)
-                                taskViewModel.getPagedTasksForDay(browsingDay).collectLatest { pagingData ->
+                                taskViewModel.getPagedTasksForDay(browsingDay, effectiveFilter).collectLatest { pagingData ->
                                     taskAdapter.submitData(pagingData.map { TaskListItem.Entry(it) })
                                 }
                             } else {

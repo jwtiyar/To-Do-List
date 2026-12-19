@@ -7,6 +7,7 @@ import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.entity.Task
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -92,12 +93,41 @@ data class TaskDraft(
 
     fun toSubtasks(taskId: Int): List<Subtask> = normalizedSubtasks().mapIndexed { index, draft ->
         Subtask(
-            id = 0,
+            id = if (taskId > 0) draft.id.coerceAtLeast(0) else 0,
             taskId = taskId,
             title = draft.title.trim(),
             isCompleted = draft.isCompleted,
             sortOrder = index
         )
+    }
+
+    /** Default recurrence end date (UTC midnight): one month after the current draft's reminder date, or [today]. */
+    fun suggestedRecurrenceEndDateUtcMillis(
+        zone: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone)
+    ): Long {
+        val baseDate = if (reminderEnabled && reminderDateUtcMillis != null) {
+            Instant.ofEpochMilli(reminderDateUtcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        } else {
+            today
+        }
+        return baseDate.plusMonths(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+
+    /** True when recurrence has an end date strictly earlier than the first occurrence calendar date. */
+    fun isRecurrenceEndDateBeforeFirstOccurrence(
+        zone: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone)
+    ): Boolean {
+        if (!recurring || !recurrenceHasEndDate) return false
+        val endUtc = recurrenceEndDate ?: return true
+        val endDate = Instant.ofEpochMilli(endUtc).atZone(ZoneOffset.UTC).toLocalDate()
+        val firstDate = if (reminderEnabled && reminderDateUtcMillis != null) {
+            Instant.ofEpochMilli(reminderDateUtcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        } else {
+            today
+        }
+        return endDate.isBefore(firstDate)
     }
 
     /** Compares user content while ignoring pure UI state such as expansion. */

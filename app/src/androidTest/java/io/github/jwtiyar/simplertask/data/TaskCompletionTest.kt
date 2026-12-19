@@ -12,6 +12,7 @@ import io.github.jwtiyar.simplertask.service.NotificationHelper
 import io.github.jwtiyar.simplertask.task.TaskLifecycle
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Priority
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.entity.Task
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -279,5 +280,54 @@ class TaskCompletionTest {
         val insertedChild = allAfterMerge.single { it.dueDateMillis == 3_000_000L }
         assertEquals(parentId, insertedChild.parentTaskId)
         assertEquals(categoryId, insertedChild.categoryId)
+    }
+
+    @Test
+    fun mergeImportRestoresAndReconcilesChecklistsForMatchedTasks() = runBlocking {
+        val dao = database.taskDao()
+        val subtaskDao = database.subtaskDao()
+        val existingTaskId = dao.insertTask(
+            Task(title = "Trip prep", description = "Pack early", priority = Priority.MEDIUM)
+        ).toInt()
+        val existingTask = dao.getTaskById(existingTaskId.toLong())!!
+        val lifecycle = TaskLifecycle(
+            TaskRepository(dao, database.categoryDao(), subtaskDao),
+            NotificationHelper(ApplicationProvider.getApplicationContext()),
+            ApplicationProvider.getApplicationContext(),
+            database
+        )
+
+        val backup = BackupManager.BackupData(
+            tasks = listOf(existingTask),
+            categories = emptyList(),
+            includesCategories = true,
+            subtasks = listOf(
+                Subtask(id = 101, taskId = existingTaskId, title = "Step 1", isCompleted = true, sortOrder = 0),
+                Subtask(id = 102, taskId = existingTaskId, title = "Step 2", isCompleted = false, sortOrder = 1)
+            )
+        )
+
+        assertEquals(0, lifecycle.importBackup(backup, replaceExisting = false))
+        val restored = subtaskDao.getSubtasksForTask(existingTaskId)
+        assertEquals(listOf("Step 1", "Step 2"), restored.map { it.title })
+        assertEquals(listOf(true, false), restored.map { it.isCompleted })
+        assertEquals(listOf(0, 1), restored.map { it.sortOrder })
+
+        // Re-importing the same backup must not duplicate checklist items.
+        assertEquals(0, lifecycle.importBackup(backup, replaceExisting = false))
+        assertEquals(2, subtaskDao.getSubtasksForTask(existingTaskId).size)
+
+        // Updating completion state and adding a new checklist row reconciles without duplicates.
+        val updatedBackup = backup.copy(
+            subtasks = listOf(
+                Subtask(id = 101, taskId = existingTaskId, title = "Step 1", isCompleted = true, sortOrder = 0),
+                Subtask(id = 102, taskId = existingTaskId, title = "Step 2", isCompleted = true, sortOrder = 1),
+                Subtask(id = 103, taskId = existingTaskId, title = "Step 3", isCompleted = false, sortOrder = 2)
+            )
+        )
+        assertEquals(0, lifecycle.importBackup(updatedBackup, replaceExisting = false))
+        val reconciled = subtaskDao.getSubtasksForTask(existingTaskId)
+        assertEquals(listOf("Step 1", "Step 2", "Step 3"), reconciled.map { it.title })
+        assertEquals(listOf(true, true, false), reconciled.map { it.isCompleted })
     }
 }

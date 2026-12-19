@@ -98,4 +98,33 @@ class TaskDateUtilsTest {
             bounds.endExclusive
         )
     }
+
+    @Test
+    fun monthGridBounds_coversAll42GridCells() {
+        val month = YearMonth.of(2026, 12)
+
+        val usGrid = TaskDateUtils.monthGridDays(month, Locale.US)
+        val usBounds = TaskDateUtils.monthGridBounds(month, Locale.US, zone)
+        assertEquals(
+            ZonedDateTime.of(usGrid.first(), LocalTime.MIDNIGHT, zone).toInstant().toEpochMilli(),
+            usBounds.startInclusive
+        )
+        assertEquals(
+            ZonedDateTime.of(usGrid.last().plusDays(1), LocalTime.MIDNIGHT, zone).toInstant().toEpochMilli(),
+            usBounds.endExclusive
+        )
+        assertTrue(usGrid.first().isBefore(month.atDay(1)))
+        assertTrue(usGrid.last().isAfter(month.atEndOfMonth()))
+
+        val ukGrid = TaskDateUtils.monthGridDays(month, Locale.UK)
+        val ukBounds = TaskDateUtils.monthGridBounds(month, Locale.UK, zone)
+        assertEquals(
+            ZonedDateTime.of(ukGrid.first(), LocalTime.MIDNIGHT, zone).toInstant().toEpochMilli(),
+            ukBounds.startInclusive
+        )
+        assertEquals(
+            ZonedDateTime.of(ukGrid.last().plusDays(1), LocalTime.MIDNIGHT, zone).toInstant().toEpochMilli(),
+            ukBounds.endExclusive
+        )
+    }
 }

@@ -503,6 +503,18 @@
                             android:minHeight="48dp"
                             android:text="@string/select_end_date" />
 
+                        <TextView
+                            android:id="@+id/recurrenceEndDateErrorText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="32dp"
+                            android:paddingTop="4dp"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorError"
+                            android:visibility="gone"
+                            tools:text="@string/recurrence_end_date_before_due"
+                            tools:visibility="visible" />
+
                     </LinearLayout>
 
                 </LinearLayout>

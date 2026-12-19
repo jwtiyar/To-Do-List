@@ -82,7 +82,7 @@ class CalendarDialog(
             renderHeader()
             collectJob?.cancel()
             collectJob = activity.lifecycleScope.launch {
-                viewModel.observeMonthSummaries(month).collectLatest { summaries ->
+                viewModel.observeMonthSummaries(month, locale).collectLatest { summaries ->
                     adapter.submit(month, summaries)
                 }
             }

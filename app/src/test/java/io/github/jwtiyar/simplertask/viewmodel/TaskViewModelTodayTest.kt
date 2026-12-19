@@ -47,6 +47,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TaskViewModelTodayTest {
@@ -100,30 +101,48 @@ class TaskViewModelTodayTest {
     }
 
     @Test
-    fun getPagedTasksForDay_usesLocalDayBounds() = runTest {
+    fun getPagedTasksForDay_usesLocalDayBoundsAndTabFilter() = runTest {
         val day = LocalDate.of(2026, 12, 21)
         val bounds = TaskDateUtils.dayBounds(day)
-        every { repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive) } returns flowOf(PagingData.empty<Task>())
+        every { repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive, any()) } returns flowOf(PagingData.empty<Task>())
 
-        val flow = viewModel.getPagedTasksForDay(day)
+        viewModel.getPagedTasksForDay(day, TaskViewModel.TaskFilter.ALL).first()
+        viewModel.getPagedTasksForDay(day, TaskViewModel.TaskFilter.PENDING).first()
+        viewModel.getPagedTasksForDay(day, TaskViewModel.TaskFilter.COMPLETED).first()
 
-        flow.first()
-        verify { repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive) }
+        verify { repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive, TaskRepository.TaskScope.ALL) }
+        verify { repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive, TaskRepository.TaskScope.PENDING) }
+        verify { repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive, TaskRepository.TaskScope.COMPLETED) }
     }
 
     @Test
-    fun observeMonthSummaries_groupsTasksByLocalDate() = runTest {
+    fun observeMonthSummaries_coversAdjacentMonthPaddingDays() = runTest {
         val zone = ZoneId.systemDefault()
-        val day = LocalDate.of(2026, 12, 21)
-        val due = day.atTime(LocalTime.of(10, 0)).atZone(zone).toInstant().toEpochMilli()
-        val bounds = TaskDateUtils.monthBounds(YearMonth.from(day))
-        val task = Task(id = 1, title = "Pay bills", description = "", dueDateMillis = due)
-        every { repository.observeTasksBetween(bounds.startInclusive, bounds.endExclusive) } returns flowOf(listOf(task))
+        val locale = Locale.US
+        val month = YearMonth.of(2026, 12)
+        val grid = TaskDateUtils.monthGridDays(month, locale)
+        val leadingDay = grid.first()
+        val inMonthDay = LocalDate.of(2026, 12, 21)
+        val trailingDay = grid.last()
+        assertTrue(YearMonth.from(leadingDay) != month)
+        assertTrue(YearMonth.from(trailingDay) != month)
 
-        val summaries = viewModel.observeMonthSummaries(YearMonth.from(day)).first()
+        val bounds = TaskDateUtils.monthGridBounds(month, locale)
+        val tasks = listOf(
+            Task(id = 1, title = "Leading", description = "", isCompleted = true, dueDateMillis = leadingDay.atTime(LocalTime.of(9, 0)).atZone(zone).toInstant().toEpochMilli()),
+            Task(id = 2, title = "Pay bills", description = "", dueDateMillis = inMonthDay.atTime(LocalTime.of(10, 0)).atZone(zone).toInstant().toEpochMilli()),
+            Task(id = 3, title = "Trailing", description = "", dueDateMillis = trailingDay.atTime(LocalTime.of(11, 0)).atZone(zone).toInstant().toEpochMilli())
+        )
+        every { repository.observeTasksBetween(bounds.startInclusive, bounds.endExclusive) } returns flowOf(tasks)
 
-        assertEquals(1, summaries[day]?.total)
-        assertEquals(0, summaries[day]?.completed)
+        val summaries = viewModel.observeMonthSummaries(month, locale).first()
+
+        assertEquals(1, summaries[leadingDay]?.total)
+        assertEquals(1, summaries[leadingDay]?.completed)
+        assertEquals(1, summaries[inMonthDay]?.total)
+        assertEquals(0, summaries[inMonthDay]?.completed)
+        assertEquals(1, summaries[trailingDay]?.total)
+        assertEquals(0, summaries[trailingDay]?.completed)
     }
 
     @Test

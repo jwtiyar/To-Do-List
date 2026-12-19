@@ -69,8 +69,19 @@ class TaskRepository @Inject constructor(
             .map { pagingData -> pagingData.map(TaskListRow::toTask) }
     }
 
-    fun pageTasksForDay(startInclusive: Long, endExclusive: Long): Flow<PagingData<Task>> {
-        return Pager(pagingConfig) { taskDao.pagingTodayTasks(startInclusive, endExclusive) }.flow
+    fun pageTasksForDay(
+        startInclusive: Long,
+        endExclusive: Long,
+        scope: TaskScope = TaskScope.ALL
+    ): Flow<PagingData<Task>> {
+        val completed = when (scope) {
+            TaskScope.PENDING -> false
+            TaskScope.COMPLETED -> true
+            else -> null
+        }
+        return Pager(pagingConfig) {
+            taskDao.pagingTasksForDay(startInclusive, endExclusive, completed)
+        }.flow
             .map { pagingData -> pagingData.map(TaskListRow::toTask) }
     }
 

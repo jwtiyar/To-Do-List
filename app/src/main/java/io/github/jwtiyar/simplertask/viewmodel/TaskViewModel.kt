@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -132,14 +133,24 @@ class TaskViewModel @Inject constructor(
         todayFlow.value = LocalDate.now()
     }
 
-    fun getPagedTasksForDay(day: LocalDate): Flow<androidx.paging.PagingData<Task>> {
+    fun getPagedTasksForDay(
+        day: LocalDate,
+        filter: TaskFilter = TaskFilter.ALL
+    ): Flow<androidx.paging.PagingData<Task>> {
         val bounds = TaskDateUtils.dayBounds(day)
-        return repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive)
+        return repository.pageTasksForDay(
+            bounds.startInclusive,
+            bounds.endExclusive,
+            TaskRepository.TaskScope.valueOf(filter.name)
+        )
     }
 
-    /** Per-day task counts for the calendar month grid. */
-    fun observeMonthSummaries(month: YearMonth): Flow<Map<LocalDate, DaySummary>> {
-        val bounds = TaskDateUtils.monthBounds(month)
+    /** Per-day task counts for all 42 cells in the calendar month grid, including adjacent-month padding days. */
+    fun observeMonthSummaries(
+        month: YearMonth,
+        locale: Locale = Locale.getDefault()
+    ): Flow<Map<LocalDate, DaySummary>> {
+        val bounds = TaskDateUtils.monthGridBounds(month, locale)
         return repository.observeTasksBetween(bounds.startInclusive, bounds.endExclusive)
             .map { DayProgress.summariesByDate(it) }
     }

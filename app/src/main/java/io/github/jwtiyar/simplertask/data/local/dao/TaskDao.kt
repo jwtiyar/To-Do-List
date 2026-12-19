@@ -175,6 +175,16 @@ interface TaskDao {
             dueDateMillis ASC, id DESC""")
     fun pagingTodayTasks(start: Long, end: Long): PagingSource<Int, TaskListRow>
 
+    @Query("""SELECT task.*,
+        (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id) AS subtask_total,
+        (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id AND subtask.isCompleted = 1) AS subtask_done
+        FROM task
+        WHERE isArchived = 0 AND dueDateMillis IS NOT NULL
+        AND dueDateMillis >= :start AND dueDateMillis < :end
+        AND (:completed IS NULL OR isCompleted = :completed)
+        ORDER BY isCompleted ASC, dueDateMillis ASC, id DESC""")
+    fun pagingTasksForDay(start: Long, end: Long, completed: Boolean? = null): PagingSource<Int, TaskListRow>
+
 
     @Query("SELECT * FROM task WHERE isCompleted = 0 AND isArchived = 0 ORDER BY id DESC")
     fun getPendingTasks(): Flow<List<Task>>

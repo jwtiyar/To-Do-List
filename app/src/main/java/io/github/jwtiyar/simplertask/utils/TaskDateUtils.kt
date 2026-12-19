@@ -48,6 +48,19 @@ object TaskDateUtils {
             endExclusive = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
         )
 
+    /** Half-open local bounds covering all 42 cells rendered by [monthGridDays]. */
+    fun monthGridBounds(
+        month: YearMonth,
+        locale: Locale = Locale.getDefault(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): DayBounds {
+        val gridDays = monthGridDays(month, locale)
+        return DayBounds(
+            startInclusive = gridDays.first().atStartOfDay(zone).toInstant().toEpochMilli(),
+            endExclusive = gridDays.last().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        )
+    }
+
     /** Seven consecutive local dates beginning at the locale-specific start of week. */
     fun weekDays(selected: LocalDate, locale: Locale = Locale.getDefault()): List<LocalDate> {
         val start = weekStart(selected, locale)

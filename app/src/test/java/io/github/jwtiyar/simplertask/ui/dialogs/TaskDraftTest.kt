@@ -133,6 +133,79 @@ class TaskDraftTest {
     }
 
     @Test
+    fun toSubtasks_preservesExistingIdsWhenEditingTask() {
+        val draft = TaskDraft(
+            subtasks = listOf(
+                SubtaskDraft(id = 14, title = "Existing", isCompleted = true),
+                SubtaskDraft(id = 0, title = "New row", isCompleted = false)
+            )
+        )
+
+        val edited = draft.toSubtasks(taskId = 7)
+        assertEquals(listOf(14, 0), edited.map { it.id })
+        assertEquals(listOf(0, 1), edited.map { it.sortOrder })
+
+        val created = draft.toSubtasks(taskId = 0)
+        assertEquals(listOf(0, 0), created.map { it.id })
+    }
+
+    @Test
+    fun suggestedRecurrenceEndDate_derivesFromCurrentDraftDueDateOrToday() {
+        val today = LocalDate.of(2026, 12, 19)
+        val futureReminderUtc = LocalDate.of(2027, 6, 15)
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val expectedFromFuture = LocalDate.of(2027, 7, 15)
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val expectedFromToday = LocalDate.of(2027, 1, 19)
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val jan31Utc = LocalDate.of(2027, 1, 31)
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val expectedFeb28 = LocalDate.of(2027, 2, 28)
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        assertEquals(
+            expectedFromFuture,
+            TaskDraft(reminderEnabled = true, reminderDateUtcMillis = futureReminderUtc)
+                .suggestedRecurrenceEndDateUtcMillis(zone, today)
+        )
+        assertEquals(
+            expectedFromToday,
+            TaskDraft(reminderEnabled = false, reminderDateUtcMillis = futureReminderUtc)
+                .suggestedRecurrenceEndDateUtcMillis(zone, today)
+        )
+        assertEquals(
+            expectedFeb28,
+            TaskDraft(reminderEnabled = true, reminderDateUtcMillis = jan31Utc)
+                .suggestedRecurrenceEndDateUtcMillis(zone, today)
+        )
+    }
+
+    @Test
+    fun isRecurrenceEndDateBeforeFirstOccurrence_validatesAgainstFirstOccurrence() {
+        val today = LocalDate.of(2026, 12, 19)
+        fun utc(y: Int, m: Int, d: Int) = LocalDate.of(y, m, d).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        val futureBase = TaskDraft(
+            recurring = true,
+            recurrenceHasEndDate = true,
+            reminderEnabled = true,
+            reminderDateUtcMillis = utc(2027, 6, 15)
+        )
+        assertTrue(futureBase.copy(recurrenceEndDate = utc(2027, 6, 14)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+        assertFalse(futureBase.copy(recurrenceEndDate = utc(2027, 6, 15)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+        assertFalse(futureBase.copy(recurrenceEndDate = utc(2027, 6, 16)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+
+        val noReminder = TaskDraft(recurring = true, recurrenceHasEndDate = true, reminderEnabled = false)
+        assertTrue(noReminder.copy(recurrenceEndDate = utc(2026, 12, 18)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+        assertFalse(noReminder.copy(recurrenceEndDate = utc(2026, 12, 19)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+        assertFalse(noReminder.copy(recurrenceEndDate = utc(2026, 12, 20)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+
+        assertFalse(futureBase.copy(recurring = false, recurrenceEndDate = utc(2020, 1, 1)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+        assertFalse(futureBase.copy(recurrenceHasEndDate = false, recurrenceEndDate = utc(2020, 1, 1)).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+        assertTrue(futureBase.copy(recurrenceEndDate = null).isRecurrenceEndDateBeforeFirstOccurrence(zone, today))
+    }
+
+    @Test
     fun dueDateMillis_usesLocalTimeOnSelectedUtcCalendarDate() {
         val utcDay = LocalDate.of(2026, 12, 20)
             .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()

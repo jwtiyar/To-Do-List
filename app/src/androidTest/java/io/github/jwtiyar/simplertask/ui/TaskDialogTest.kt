@@ -206,4 +206,51 @@ class TaskDialogTest {
         assertNotNull(restoredUncategorized)
         assertNull(restoredUncategorized!!.categoryId)
     }
+
+    @Test
+    fun recurrenceEndDate_defaultsFromSelectedReminderAndRejectsEarlierEndDate() {
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(typeText("Future recurring"), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.chipDueToday)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.btnDatePicker)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(com.google.android.material.R.id.mtrl_picker_header_toggle))
+            .perform(click())
+        onView(ViewMatchers.isAssignableFrom(android.widget.EditText::class.java))
+            .perform(replaceText("06/15/2027"), closeSoftKeyboard())
+        onView(ViewMatchers.withId(com.google.android.material.R.id.confirm_button))
+            .perform(click())
+
+        onView(ViewMatchers.withId(R.id.switchRecurring)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.radioEndDate)).perform(scrollTo(), click())
+
+        val expectedDefault = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault()).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(
+            java.util.Date(
+                java.time.LocalDate.of(2027, 7, 15)
+                    .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+            )
+        )
+        onView(ViewMatchers.withId(R.id.btnRecurrenceEndDate))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText(expectedDefault)))
+
+        onView(ViewMatchers.withId(R.id.btnRecurrenceEndDate)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(com.google.android.material.R.id.mtrl_picker_header_toggle))
+            .perform(click())
+        onView(ViewMatchers.isAssignableFrom(android.widget.EditText::class.java))
+            .perform(replaceText("05/01/2027"), closeSoftKeyboard())
+        onView(ViewMatchers.withId(com.google.android.material.R.id.confirm_button))
+            .perform(click())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        onView(ViewMatchers.withId(R.id.recurrenceEndDateErrorText))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.isDisplayed()))
+            .check(matches(ViewMatchers.withText(R.string.recurrence_end_date_before_due)))
+        onView(ViewMatchers.withId(R.id.dialogTitle))
+            .check(matches(ViewMatchers.isDisplayed()))
+    }
 }

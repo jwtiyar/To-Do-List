@@ -81,6 +81,38 @@ class TaskLifecycle @Inject constructor(
                 if (existing != null) {
                     consumedExistingIds.add(existing.id)
                     taskIds[task.id] = existing.id
+                    val incomingChildren = data.subtasks
+                        .filter { it.taskId == task.id }
+                        .sortedWith(compareBy<Subtask> { it.sortOrder }.thenBy { it.id })
+                    if (incomingChildren.isNotEmpty()) {
+                        val subtaskDao = database.subtaskDao()
+                        val existingChildren = subtaskDao.getSubtasksForTask(existing.id)
+                        val consumedSubtasks = mutableSetOf<Int>()
+                        var nextSortOrder = (existingChildren.maxOfOrNull { it.sortOrder } ?: -1) + 1
+                        val missingChildren = mutableListOf<Subtask>()
+                        for (incoming in incomingChildren) {
+                            val matched = existingChildren.firstOrNull {
+                                it.id !in consumedSubtasks &&
+                                    it.title == incoming.title &&
+                                    it.isCompleted == incoming.isCompleted
+                            } ?: existingChildren.firstOrNull {
+                                it.id !in consumedSubtasks && it.title == incoming.title
+                            }
+                            if (matched != null) {
+                                consumedSubtasks.add(matched.id)
+                                if (!matched.isCompleted && incoming.isCompleted) {
+                                    subtaskDao.updateSubtask(matched.copy(isCompleted = true))
+                                }
+                            } else {
+                                missingChildren.add(
+                                    incoming.copy(id = 0, taskId = existing.id, sortOrder = nextSortOrder++)
+                                )
+                            }
+                        }
+                        if (missingChildren.isNotEmpty()) {
+                            subtaskDao.insertSubtasks(missingChildren)
+                        }
+                    }
                 } else {
                     // Legacy backups did not carry category records; keep their tasks uncategorized.
                     val row = task.copy(id = 0, parentTaskId = null, categoryId = categoryId, notificationId = null)
@@ -158,13 +190,36 @@ class TaskLifecycle @Inject constructor(
         val previous = repository.getTaskById(task.id.toLong()) ?: return@withTransaction false
         val updated = repository.updateTask(task)
         if (updated == 0) return@withTransaction false
-        database.subtaskDao().deleteForTask(task.id)
-        val children = subtasks
+        val subtaskDao = database.subtaskDao()
+        val existingById = subtaskDao.getSubtasksForTask(task.id).associateBy { it.id }
+        val normalized = subtasks
             .filter { it.title.isNotBlank() }
             .mapIndexed { index, subtask ->
-                subtask.copy(id = 0, taskId = task.id, sortOrder = index)
+                subtask.copy(
+                    taskId = task.id,
+                    title = subtask.title.trim(),
+                    sortOrder = index
+                )
             }
-        if (children.isNotEmpty()) database.subtaskDao().insertSubtasks(children)
+        val keptIds = mutableSetOf<Int>()
+        val toInsert = mutableListOf<Subtask>()
+        for (item in normalized) {
+            val existing = if (item.id > 0 && item.id !in keptIds) existingById[item.id] else null
+            if (existing != null) {
+                keptIds.add(existing.id)
+                if (existing != item) {
+                    subtaskDao.updateSubtask(item)
+                }
+            } else {
+                toInsert.add(item.copy(id = 0))
+            }
+        }
+        existingById.keys
+            .filter { it !in keptIds }
+            .forEach { subtaskDao.deleteById(it) }
+        if (toInsert.isNotEmpty()) {
+            subtaskDao.insertSubtasks(toInsert)
+        }
         reminders.cancelNotification(previous)
         reminders.scheduleNotification(task)
         TaskWidgetProvider.updateAllWidgets(context)
