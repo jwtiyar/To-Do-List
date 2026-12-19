@@ -1,0 +1,152 @@
+name: AgentRun PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null) }}
+    concurrency:
+      group: agentrun-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install AgentRun CLI
+        run: curl -fsSL https://agentrun.ai/install | sh -s -- --no-start
+
+      - name: Review pull request with AgentRun
+        id: review
+        env:
+          AGENTRUN_API_KEY: ${{ secrets.AGENTRUN_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          AGENTRUN="$HOME/.agentrun/bin/agentrun"
+          REVIEW="$RUNNER_TEMP/agentrun-review.md"
+          COMMENT="$RUNNER_TEMP/pr-comment.md"
+
+          current_revisions() {
+            gh pr view "$PR_NUMBER" --repo "$REPOSITORY" \
+              --json baseRefOid,headRefOid,state,isDraft \
+              --jq '[.baseRefOid, .headRefOid, .state, (.isDraft | tostring)] | .[]'
+          }
+
+          for attempt in 1 2; do
+            mapfile -t revisions < <(current_revisions)
+            if [ "${revisions[2]}" != "OPEN" ] || [ "${revisions[3]}" != "false" ]; then
+              echo "Pull request is closed or a draft; skipping review."
+              exit 0
+            fi
+            BASE_SHA=${revisions[0]}
+            HEAD_SHA=${revisions[1]}
+            RESULT="$RUNNER_TEMP/agentrun-review-$attempt.json"
+            REQUEST="$RUNNER_TEMP/agentrun-request-$attempt.json"
+
+            jq -n --arg url "$PR_URL" --arg base "$BASE_SHA" --arg head "$HEAD_SHA" \
+              '{input: {content: ("Review " + $url + " at base SHA " + $base + " and head SHA " + $head + ". Verify both SHAs with GITHUB_GET_A_PULL_REQUEST before reviewing; if either differs, return no_issues with review exactly STALE_REVIEW.")}}' > "$REQUEST"
+
+            set +e
+            "$AGENTRUN" runs start wc700a84f6c-todo-list-pr-reviewer \
+              --base-url https://api.agentrun.ai/v2 \
+              --idempotency-key "pr-${PR_NUMBER}-${BASE_SHA}-${HEAD_SHA}" \
+              --effort medium \
+              --max-cost-usd 10 \
+              --wait \
+              --timeout 900 \
+              --body "@$REQUEST" > "$RESULT"
+            RUN_STATUS=$?
+            set -e
+
+            if [ "$RUN_STATUS" -ne 0 ]; then
+              jq '{run_id, status, error, pending, console_url}' "$RESULT"
+              echo "AgentRun did not complete the review (exit $RUN_STATUS)." >&2
+              exit "$RUN_STATUS"
+            fi
+
+            RUN_ID=$(jq -er '.run_id' "$RESULT")
+            RUN_URL=$(jq -er '.console_url' "$RESULT")
+            VERDICT=$(jq -er '.result.output.verdict' "$RESULT")
+            jq -er '.result.output.review' "$RESULT" > "$REVIEW"
+
+            if [ "$(cat "$REVIEW")" = "STALE_REVIEW" ]; then
+              if [ "$attempt" -eq 1 ]; then
+                echo "Review became stale; retrying once with current revisions."
+                continue
+              fi
+              echo "Review is still stale after two attempts; no current review was posted." >&2
+              exit 1
+            fi
+
+            if [ "$VERDICT" = "no_issues" ] && [ "$(cat "$REVIEW")" != "No new issues 🎉" ]; then
+              echo "AgentRun returned an incomplete review with a clean verdict; refusing to post it." >&2
+              cat "$REVIEW" >&2
+              exit 1
+            fi
+
+            case "$VERDICT" in
+              no_issues)
+                {
+                  printf 'No new issues 🎉\n'
+                  echo "<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+                } > "$COMMENT"
+                ;;
+              issues_found)
+                {
+                  echo "### AgentRun code review"
+                  echo
+                  cat "$REVIEW"
+                  echo
+                  echo "---"
+                  echo "Powered by [AgentRun]($RUN_URL) · GPT-6.3 Astra medium · Codex"
+                  echo "<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+                } > "$COMMENT"
+                ;;
+              *)
+                echo "AgentRun returned an invalid review verdict: $VERDICT" >&2
+                exit 1
+                ;;
+            esac
+
+            MARKER="<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+            EXISTING=$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate --slurp \
+              | MARKER="$MARKER" jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | contains($ENV.MARKER))) | .id] | .[0] // empty')
+
+            mapfile -t current < <(current_revisions)
+            if [ "${current[2]}" != "OPEN" ] || [ "${current[3]}" != "false" ]; then
+              echo "Pull request closed or became a draft during review; skipping comment."
+              exit 0
+            fi
+            if [ "${current[0]}" != "$BASE_SHA" ] || [ "${current[1]}" != "$HEAD_SHA" ]; then
+              if [ "$attempt" -eq 1 ]; then
+                echo "Pull request changed during review; retrying once with current revisions."
+                continue
+              fi
+              echo "Pull request changed again; no current review was posted." >&2
+              exit 1
+            fi
+
+            if [ -n "$EXISTING" ]; then
+              gh api --method PATCH "repos/$REPOSITORY/issues/comments/$EXISTING" \
+                --field body=@"$COMMENT" > /dev/null
+            else
+              gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file "$COMMENT" > /dev/null
+            fi
+            {
+              echo "run_id=$RUN_ID"
+              echo "run_url=$RUN_URL"
+              echo "base_sha=$BASE_SHA"
+              echo "head_sha=$HEAD_SHA"
+            } >> "$GITHUB_OUTPUT"
+            cat "$COMMENT" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          done
