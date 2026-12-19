@@ -27,6 +27,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_ACTION: ${{ github.event.action }}
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -54,16 +55,65 @@ jobs:
               exit 0
             fi
             HEAD_SHA=$EVENT_HEAD_SHA
+            COMMENTS_JSON="$RUNNER_TEMP/pr-comments-$attempt.json"
             RESULT="$RUNNER_TEMP/agentrun-review-$attempt.json"
             REQUEST="$RUNNER_TEMP/agentrun-request-$attempt.json"
 
-            jq -n --arg url "$PR_URL" --arg base "$BASE_SHA" --arg head "$HEAD_SHA" \
-              '{input: {content: ("Review " + $url + " at base SHA " + $base + " and head SHA " + $head + ". Verify both SHAs with GITHUB_GET_A_PULL_REQUEST before reviewing; if either differs, return no_issues with review exactly STALE_REVIEW.")}}' > "$REQUEST"
+            gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate --slurp > "$COMMENTS_JSON"
+            PREV_HEAD_SHA=$(HEAD="$HEAD_SHA" jq -r '
+              [.[][]
+               | select(.user.login == "github-actions[bot]" and (.body | type == "string"))
+               | (try (.body | capture("<!-- agentrun-review [^>]* head:(?<head>[0-9a-f]{40})[^>]*-->")) catch empty)
+               | .head
+               | select(. != $ENV.HEAD)]
+              | last // empty
+            ' "$COMMENTS_JSON")
+
+            REVIEW_MODE="full"
+            COMPARE_BASE=""
+            if [ -n "$PREV_HEAD_SHA" ] && [ "$EVENT_ACTION" != "edited" ]; then
+              COMPARE_JSON="$RUNNER_TEMP/agentrun-compare-$attempt.json"
+              if gh api "repos/$REPOSITORY/compare/${PREV_HEAD_SHA}...${HEAD_SHA}" > "$COMPARE_JSON" 2>/dev/null; then
+                COMPARE_STATUS=$(jq -r '.status // empty' "$COMPARE_JSON")
+                COMPARE_FILES=$(jq -r '(.files // []) | length' "$COMPARE_JSON")
+                if [ "$COMPARE_STATUS" = "ahead" ]; then
+                  if [ "$COMPARE_FILES" -eq 0 ]; then
+                    echo "No file changes between $PREV_HEAD_SHA and $HEAD_SHA; skipping review."
+                    exit 0
+                  fi
+                  REVIEW_MODE="incremental"
+                  COMPARE_BASE="$PREV_HEAD_SHA"
+                elif [ "$COMPARE_STATUS" = "identical" ]; then
+                  echo "Head $HEAD_SHA is identical to previously reviewed $PREV_HEAD_SHA; skipping review."
+                  exit 0
+                else
+                  echo "Previous head $PREV_HEAD_SHA is $COMPARE_STATUS relative to $HEAD_SHA; falling back to full PR review."
+                fi
+              else
+                echo "Could not compare $PREV_HEAD_SHA...$HEAD_SHA; falling back to full PR review."
+              fi
+            fi
+
+            if [ "$REVIEW_MODE" = "incremental" ]; then
+              IDEMPOTENCY_KEY="pr-${PR_NUMBER}-${BASE_SHA}-${COMPARE_BASE}-${HEAD_SHA}"
+              MARKER="<!-- agentrun-review base:${BASE_SHA} prev:${COMPARE_BASE} head:${HEAD_SHA} -->"
+              REVIEW_HEADING="### AgentRun code review (changes since \`${COMPARE_BASE:0:7}\`)"
+              jq -n --arg url "$PR_URL" --arg base "$BASE_SHA" --arg prev "$COMPARE_BASE" --arg head "$HEAD_SHA" \
+                '{input: {content: ("Review only the new changes on " + $url + " from previously reviewed head SHA " + $prev + " to head SHA " + $head + " (PR base SHA " + $base + "). Scope: incremental review. Verify PR base SHA " + $base + " and head SHA " + $head + " with GITHUB_GET_A_PULL_REQUEST before reviewing; if either differs, return no_issues with review exactly STALE_REVIEW. Inspect only the diff from GITHUB_COMPARE_TWO_COMMITS with basehead " + $prev + "..." + $head + " and do not report pre-existing issues in untouched code.")}}' > "$REQUEST"
+              echo "Running incremental AgentRun review: ${COMPARE_BASE}...${HEAD_SHA}"
+            else
+              IDEMPOTENCY_KEY="pr-${PR_NUMBER}-${BASE_SHA}-${HEAD_SHA}"
+              MARKER="<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+              REVIEW_HEADING="### AgentRun code review"
+              jq -n --arg url "$PR_URL" --arg base "$BASE_SHA" --arg head "$HEAD_SHA" \
+                '{input: {content: ("Review " + $url + " at base SHA " + $base + " and head SHA " + $head + ". Scope: full PR review. Verify both SHAs with GITHUB_GET_A_PULL_REQUEST before reviewing; if either differs, return no_issues with review exactly STALE_REVIEW.")}}' > "$REQUEST"
+              echo "Running full AgentRun review: ${BASE_SHA}...${HEAD_SHA}"
+            fi
 
             set +e
             "$AGENTRUN" runs start wc700a84f6c-todo-list-pr-reviewer \
               --base-url https://api.agentrun.ai/v2 \
-              --idempotency-key "pr-${PR_NUMBER}-${BASE_SHA}-${HEAD_SHA}" \
+              --idempotency-key "$IDEMPOTENCY_KEY" \
               --effort medium \
               --max-cost-usd 10 \
               --wait \
@@ -102,18 +152,18 @@ jobs:
               no_issues)
                 {
                   printf 'No new issues 🎉\n'
-                  echo "<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+                  echo "$MARKER"
                 } > "$COMMENT"
                 ;;
               issues_found)
                 {
-                  echo "### AgentRun code review"
+                  echo "$REVIEW_HEADING"
                   echo
                   cat "$REVIEW"
                   echo
                   echo "---"
                   echo "Powered by [AgentRun]($RUN_URL) · GPT-6.3 Astra medium · Codex"
-                  echo "<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+                  echo "$MARKER"
                 } > "$COMMENT"
                 ;;
               *)
@@ -122,9 +172,7 @@ jobs:
                 ;;
             esac
 
-            MARKER="<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
-            EXISTING=$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate --slurp \
-              | MARKER="$MARKER" jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | contains($ENV.MARKER))) | .id] | .[0] // empty')
+            EXISTING=$(MARKER="$MARKER" jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | type == "string") and (.body | contains($ENV.MARKER))) | .id] | .[0] // empty' "$COMMENTS_JSON")
 
             mapfile -t current < <(current_revisions)
             if [ "${current[2]}" != "OPEN" ] || [ "${current[3]}" != "false" ]; then
