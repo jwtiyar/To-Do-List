@@ -83,8 +83,8 @@ jobs:
                 echo "Review became stale; retrying once with current revisions."
                 continue
               fi
-              echo "Review is still stale; skipping the PR comment."
-              exit 0
+              echo "Review is still stale after two attempts; no current review was posted." >&2
+              exit 1
             fi
 
             if [ "$VERDICT" = "no_issues" ] && [ "$(cat "$REVIEW")" != "No new issues 🎉" ]; then
@@ -131,8 +131,8 @@ jobs:
                 echo "Pull request changed during review; retrying once with current revisions."
                 continue
               fi
-              echo "Pull request changed again; skipping the stale comment."
-              exit 0
+              echo "Pull request changed again; no current review was posted." >&2
+              exit 1
             fi
 
             if [ -n "$EXISTING" ]; then
