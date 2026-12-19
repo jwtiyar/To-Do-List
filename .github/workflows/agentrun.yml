@@ -117,6 +117,10 @@ jobs:
                 ;;
             esac
 
+            MARKER="<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
+            EXISTING=$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate --slurp \
+              | MARKER="$MARKER" jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | contains($ENV.MARKER))) | .id] | .[0] // empty')
+
             mapfile -t current < <(current_revisions)
             if [ "${current[2]}" != "OPEN" ] || [ "${current[3]}" != "false" ]; then
               echo "Pull request closed or became a draft during review; skipping comment."
@@ -131,9 +135,6 @@ jobs:
               exit 0
             fi
 
-            MARKER="<!-- agentrun-review base:${BASE_SHA} head:${HEAD_SHA} -->"
-            EXISTING=$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate --slurp \
-              | MARKER="$MARKER" jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | contains($ENV.MARKER))) | .id] | .[0] // empty')
             if [ -n "$EXISTING" ]; then
               gh api --method PATCH "repos/$REPOSITORY/issues/comments/$EXISTING" \
                 --field body=@"$COMMENT" > /dev/null
