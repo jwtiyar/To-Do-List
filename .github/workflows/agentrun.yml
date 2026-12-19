@@ -91,4 +91,4 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh pr comment "$PR_NUMBER" --body-file "${{ steps.review.outputs.review }}"
+          gh pr comment "$PR_NUMBER" --repo "${{ github.repository }}" --body-file "${{ steps.review.outputs.review }}"
