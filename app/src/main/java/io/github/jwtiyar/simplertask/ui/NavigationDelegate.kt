@@ -110,8 +110,9 @@ class NavigationDelegate @Inject constructor(
                 launch {
                     combine(
                         viewModel.uiState.map { it.currentFilter },
-                        viewModel.selectedCategoryId
-                    ) { filter, categoryId -> filter to categoryId }
+                        viewModel.selectedCategoryId,
+                        viewModel.selectedDay
+                    ) { filter, categoryId, selectedDay -> Triple(filter, categoryId, selectedDay) }
                         .distinctUntilChanged()
                         .collect {
                             syncNavigationUi()
@@ -162,6 +163,10 @@ class NavigationDelegate @Inject constructor(
         val navigationView = binding?.navigationView ?: return
         val filter = viewModel.uiState.value.currentFilter
         val categoryId = viewModel.selectedCategoryId.value
+        val selectedDay = viewModel.selectedDay.value
+        val mainTitle = selectedDay?.format(
+            java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.getDefault())
+        ) ?: currentActivity.getString(R.string.nav_all_tasks)
 
         clearAllDrawerChecks(navigationView)
 
@@ -169,12 +174,12 @@ class NavigationDelegate @Inject constructor(
             TaskViewModel.TaskFilter.PENDING,
             TaskViewModel.TaskFilter.COMPLETED -> {
                 uiDelegate.updateTabVisibility(true)
-                uiDelegate.updateUI(currentActivity.getString(R.string.nav_all_tasks))
+                uiDelegate.updateUI(mainTitle)
                 navigationView.setCheckedItem(R.id.nav_all_tasks)
             }
             TaskViewModel.TaskFilter.ALL -> {
                 uiDelegate.updateTabVisibility(false)
-                uiDelegate.updateUI(currentActivity.getString(R.string.nav_all_tasks))
+                uiDelegate.updateUI(mainTitle)
                 navigationView.setCheckedItem(R.id.nav_all_tasks)
             }
             TaskViewModel.TaskFilter.SAVED -> {
@@ -225,6 +230,7 @@ class NavigationDelegate @Inject constructor(
         when (item.itemId) {
             R.id.nav_all_tasks -> {
                 viewModel.selectCategory(null)
+                viewModel.selectDay(null)
                 viewModel.loadTasks(TaskViewModel.TaskFilter.PENDING)
                 currentBinding.viewPager.currentItem = 0
                 drawerLayout.closeDrawer(GravityCompat.START)
@@ -232,18 +238,21 @@ class NavigationDelegate @Inject constructor(
             }
             R.id.nav_saved_tasks -> {
                 viewModel.selectCategory(null)
+                viewModel.selectDay(null)
                 viewModel.loadTasks(TaskViewModel.TaskFilter.SAVED)
                 drawerLayout.closeDrawer(GravityCompat.START)
                 return true
             }
             R.id.nav_archive -> {
                 viewModel.selectCategory(null)
+                viewModel.selectDay(null)
                 viewModel.loadTasks(TaskViewModel.TaskFilter.ARCHIVED)
                 drawerLayout.closeDrawer(GravityCompat.START)
                 return true
             }
             R.id.nav_recurring -> {
                 viewModel.selectCategory(null)
+                viewModel.selectDay(null)
                 viewModel.loadTasks(TaskViewModel.TaskFilter.RECURRING)
                 drawerLayout.closeDrawer(GravityCompat.START)
                 return true
@@ -261,6 +270,7 @@ class NavigationDelegate @Inject constructor(
             else -> {
                 val categoryId = categoryMenuIds[item.itemId]
                 if (categoryId != null) {
+                    viewModel.selectDay(null)
                     viewModel.selectCategory(categoryId)
                     viewModel.loadTasks(TaskViewModel.TaskFilter.CATEGORY)
                     drawerLayout.closeDrawer(GravityCompat.START)

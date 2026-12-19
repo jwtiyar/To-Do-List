@@ -44,6 +44,10 @@ class MainActivityTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(clearTasksRule).around(activityRule)
 
+    private fun expandAdvancedOptions() {
+        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
+    }
+
     @Test
     fun fab_isDisplayed() {
         onView(ViewMatchers.withId(R.id.fabAddTask))
@@ -73,6 +77,7 @@ class MainActivityTest {
     @Test
     fun dialog_descriptionInputExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.editTextDescription))
             .check(matches(ViewMatchers.isDisplayed()))
     }
@@ -80,6 +85,7 @@ class MainActivityTest {
     @Test
     fun dialog_priorityChipsExist() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.chipLow))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
         onView(ViewMatchers.withId(R.id.chipMedium))
@@ -91,6 +97,7 @@ class MainActivityTest {
     @Test
     fun dialog_categorySpinnerExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.spinnerCategory))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -98,6 +105,7 @@ class MainActivityTest {
     @Test
     fun dialog_reminderSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchReminder))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -105,6 +113,7 @@ class MainActivityTest {
     @Test
     fun dialog_recurringSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchRecurring))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -197,6 +206,7 @@ class MainActivityTest {
     @Test
     fun recurrenceDraftSurvivesRotation() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchRecurring)).perform(scrollTo(), click())
         onView(ViewMatchers.withId(R.id.editRecurrenceInterval)).perform(scrollTo(), replaceText("3"), closeSoftKeyboard())
         activityRule.scenario.recreate()

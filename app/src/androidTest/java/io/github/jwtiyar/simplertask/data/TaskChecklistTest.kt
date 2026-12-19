@@ -1,0 +1,180 @@
+package io.github.jwtiyar.simplertask.data
+
+import android.content.Context
+import androidx.paging.PagingSource
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.jwtiyar.simplertask.data.local.TaskDatabase
+import io.github.jwtiyar.simplertask.data.local.dao.TaskListRow
+import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
+import io.github.jwtiyar.simplertask.data.local.entity.Task
+import io.github.jwtiyar.simplertask.utils.TaskDateUtils
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+
+@RunWith(AndroidJUnit4::class)
+class TaskChecklistTest {
+
+    private lateinit var context: Context
+    private lateinit var db: TaskDatabase
+
+    @Before
+    fun setup() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, TaskDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun teardown() {
+        db.close()
+    }
+
+    @Test
+    fun completingRecurringTaskCopiesChecklistAsPending() = runBlocking {
+        val taskId = db.taskDao().insertTask(
+            Task(
+                title = "Daily plan",
+                description = "",
+                dueDateMillis = System.currentTimeMillis(),
+                recurrenceType = RecurrenceType.DAILY,
+                recurrenceInterval = 1
+            )
+        ).toInt()
+        db.subtaskDao().insertSubtasks(
+            listOf(
+                Subtask(taskId = taskId, title = "Step A", isCompleted = true, sortOrder = 0),
+                Subtask(taskId = taskId, title = "Step B", isCompleted = false, sortOrder = 1)
+            )
+        )
+
+        val completion = db.taskDao().completeTask(taskId.toLong())
+
+        assertNotNull(completion?.next)
+        val nextId = completion!!.next!!.id
+        val copied = db.subtaskDao().getSubtasksForTask(nextId)
+        assertEquals(listOf("Step A", "Step B"), copied.map { it.title })
+        assertEquals(listOf(0, 1), copied.map { it.sortOrder })
+        assertTrue(copied.none { it.isCompleted })
+        val original = db.subtaskDao().getSubtasksForTask(taskId)
+        assertEquals(listOf(true, false), original.map { it.isCompleted })
+    }
+
+    @Test
+    fun undoCompletionRemovesNextOccurrenceAndItsChecklist() = runBlocking {
+        val taskId = db.taskDao().insertTask(
+            Task(
+                title = "Weekly review",
+                description = "",
+                dueDateMillis = System.currentTimeMillis(),
+                recurrenceType = RecurrenceType.WEEKLY,
+                recurrenceInterval = 1
+            )
+        ).toInt()
+        db.subtaskDao().insertSubtask(Subtask(taskId = taskId, title = "Collect notes", sortOrder = 0))
+        val completion = db.taskDao().completeTask(taskId.toLong())!!
+        val nextId = completion.next!!.id
+        assertEquals(1, db.subtaskDao().getSubtasksForTask(nextId).size)
+
+        val undone = db.taskDao().undoCompletion(taskId.toLong(), nextId.toLong())
+
+        assertNotNull(undone)
+        assertFalse(db.taskDao().getTaskById(taskId.toLong())!!.isCompleted)
+        assertNull(db.taskDao().getTaskById(nextId.toLong()))
+        assertTrue(db.subtaskDao().getSubtasksForTask(nextId).isEmpty())
+        assertEquals(1, db.subtaskDao().getSubtasksForTask(taskId).size)
+        assertNull(db.taskDao().undoCompletion(taskId.toLong(), nextId.toLong()))
+    }
+
+    @Test
+    fun resetAllTasksClearsChecklistsAndSnapshotRestoresThem() = runBlocking {
+        val taskId = db.taskDao().insertTask(
+            Task(title = "Pack", description = "", isCompleted = true)
+        ).toInt()
+        val pendingTaskId = db.taskDao().insertTask(
+            Task(title = "Open item", description = "", isCompleted = false)
+        ).toInt()
+        val doneSubtaskId = db.subtaskDao().insertSubtask(
+            Subtask(taskId = taskId, title = "Charger", isCompleted = true, sortOrder = 0)
+        ).toInt()
+        val openSubtaskId = db.subtaskDao().insertSubtask(
+            Subtask(taskId = taskId, title = "Socks", isCompleted = false, sortOrder = 1)
+        ).toInt()
+        db.subtaskDao().insertSubtask(
+            Subtask(taskId = pendingTaskId, title = "Still open", isCompleted = true, sortOrder = 0)
+        )
+
+        val snapshot = db.taskDao().resetAllTasksToPending()
+
+        assertTrue(taskId in snapshot.taskIds)
+        assertTrue(doneSubtaskId in snapshot.subtaskIds)
+        assertFalse(openSubtaskId in snapshot.subtaskIds)
+        assertFalse(db.taskDao().getTaskById(taskId.toLong())!!.isCompleted)
+        assertFalse(db.taskDao().getTaskById(pendingTaskId.toLong())!!.isCompleted)
+        assertTrue(db.subtaskDao().getSubtasksForTask(taskId).none { it.isCompleted })
+        assertTrue(db.subtaskDao().getSubtasksForTask(pendingTaskId).none { it.isCompleted })
+
+        db.taskDao().restoreCompletion(snapshot)
+
+        assertTrue(db.taskDao().getTaskById(taskId.toLong())!!.isCompleted)
+        assertFalse(db.taskDao().getTaskById(pendingTaskId.toLong())!!.isCompleted)
+        val restoredSubtasks = db.subtaskDao().getSubtasksForTask(taskId).associateBy { it.id }
+        assertTrue(restoredSubtasks[doneSubtaskId]!!.isCompleted)
+        assertFalse(restoredSubtasks[openSubtaskId]!!.isCompleted)
+    }
+
+    @Test
+    fun todayPagingProjectsSubtaskProgressCounts() = runBlocking {
+        val bounds = TaskDateUtils.dayBounds(LocalDate.now())
+        val withChecklist = db.taskDao().insertTask(
+            Task(title = "Report", description = "", dueDateMillis = bounds.startInclusive + 3_600_000)
+        ).toInt()
+        db.taskDao().insertTask(
+            Task(title = "No checklist", description = "", dueDateMillis = bounds.startInclusive + 7_200_000)
+        )
+        db.subtaskDao().insertSubtasks(
+            listOf(
+                Subtask(taskId = withChecklist, title = "One", isCompleted = true, sortOrder = 0),
+                Subtask(taskId = withChecklist, title = "Two", isCompleted = true, sortOrder = 1),
+                Subtask(taskId = withChecklist, title = "Three", isCompleted = false, sortOrder = 2)
+            )
+        )
+
+        val result = db.taskDao().pagingTodayTasks(bounds.startInclusive, bounds.endExclusive)
+            .load(PagingSource.LoadParams.Refresh(null, 10, false))
+
+        assertTrue(result is PagingSource.LoadResult.Page)
+        val rows = (result as PagingSource.LoadResult.Page<Int, TaskListRow>).data
+        val row = rows.first { it.task.title == "Report" }
+        assertEquals(3, row.subtaskTotal)
+        assertEquals(2, row.subtaskDone)
+        assertEquals(2, row.toTask().subtaskDone)
+        assertEquals(3, row.toTask().subtaskTotal)
+        val plain = rows.first { it.task.title == "No checklist" }
+        assertEquals(0, plain.subtaskTotal)
+        assertEquals(0, plain.subtaskDone)
+    }
+
+    @Test
+    fun deletingTaskCascadesChecklistRows() = runBlocking {
+        val taskId = db.taskDao().insertTask(Task(title = "Temp", description = "")).toInt()
+        db.subtaskDao().insertSubtask(Subtask(taskId = taskId, title = "Child", sortOrder = 0))
+        val saved = db.taskDao().getTaskById(taskId.toLong())!!
+
+        db.taskDao().deleteTask(saved)
+
+        assertTrue(db.subtaskDao().getSubtasksForTask(taskId).isEmpty())
+    }
+}

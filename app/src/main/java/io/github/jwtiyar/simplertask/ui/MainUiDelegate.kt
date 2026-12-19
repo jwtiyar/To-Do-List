@@ -76,6 +76,8 @@ class MainUiDelegate @Inject constructor(
 
         binding.viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
+                // Switching tabs leaves single-day browsing so the tab shows its own list.
+                viewModel.selectDay(null)
                 activity.invalidateOptionsMenu()
             }
         })
@@ -288,8 +290,9 @@ class MainUiDelegate @Inject constructor(
     private fun showEditTaskDialog(task: Task) {
         activity.lifecycleScope.launch {
             val categories = viewModel.getCategoriesForEditor()
-            dialogManager.showEditTaskDialog(task, categories) { updatedTask ->
-                val saved = viewModel.saveTask(updatedTask)
+            val subtasks = viewModel.getSubtasksForEditor(task.id)
+            dialogManager.showEditTaskDialog(task, categories, subtasks) { updatedTask, updatedSubtasks ->
+                val saved = viewModel.saveTaskWithSubtasks(updatedTask, updatedSubtasks)
                 if (saved && updatedTask.dueDateMillis != null) requestReminderPermissions()
                 saved
             }
@@ -302,15 +305,16 @@ class MainUiDelegate @Inject constructor(
             val categories = viewModel.getCategoriesForEditor()
             val id = draft.getInt("taskId")
             if (id == 0) {
-                dialogManager.showAddTaskDialog(categories, draft) { task ->
-                    val saved = viewModel.createTask(task)
+                dialogManager.showAddTaskDialog(categories, draft) { task, subtasks ->
+                    val saved = viewModel.createTaskWithSubtasks(task, subtasks)
                     if (saved && task.dueDateMillis != null) requestReminderPermissions()
                     saved
                 }
             } else {
                 val task = viewModel.getTaskForEditor(id) ?: return@launch
-                dialogManager.showEditTaskDialog(task, categories, draft) { updated ->
-                    val saved = viewModel.saveTask(updated)
+                val subtasks = viewModel.getSubtasksForEditor(id)
+                dialogManager.showEditTaskDialog(task, categories, subtasks, draft) { updated, updatedSubtasks ->
+                    val saved = viewModel.saveTaskWithSubtasks(updated, updatedSubtasks)
                     if (saved && updated.dueDateMillis != null) requestReminderPermissions()
                     saved
                 }
@@ -325,8 +329,8 @@ class MainUiDelegate @Inject constructor(
     private fun showAddTaskDialog() {
         activity.lifecycleScope.launch {
             val categories = viewModel.getCategoriesForEditor()
-            dialogManager.showAddTaskDialog(categories) { task ->
-                val saved = viewModel.createTask(task)
+            dialogManager.showAddTaskDialog(categories) { task, subtasks ->
+                val saved = viewModel.createTaskWithSubtasks(task, subtasks)
                 if (saved && task.dueDateMillis != null) requestReminderPermissions()
                 saved
             }

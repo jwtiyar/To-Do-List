@@ -9,6 +9,7 @@ import dagger.hilt.components.SingletonComponent
 import io.github.jwtiyar.simplertask.data.local.TaskDatabase
 import io.github.jwtiyar.simplertask.data.local.dao.TaskDao
 import io.github.jwtiyar.simplertask.data.local.dao.CategoryDao
+import io.github.jwtiyar.simplertask.data.local.dao.SubtaskDao
 import io.github.jwtiyar.simplertask.data.repository.TaskRepository
 import javax.inject.Singleton
 
@@ -39,7 +40,17 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideTaskRepository(taskDao: TaskDao, categoryDao: CategoryDao): TaskRepository {
-        return TaskRepository(taskDao, categoryDao)
+    fun provideSubtaskDao(database: TaskDatabase): SubtaskDao {
+        return database.subtaskDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideTaskRepository(
+        taskDao: TaskDao,
+        categoryDao: CategoryDao,
+        subtaskDao: SubtaskDao
+    ): TaskRepository {
+        return TaskRepository(taskDao, categoryDao, subtaskDao)
     }
 }

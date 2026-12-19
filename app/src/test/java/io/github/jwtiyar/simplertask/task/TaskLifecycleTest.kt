@@ -1,6 +1,7 @@
 package io.github.jwtiyar.simplertask.task
 
 import android.content.Context
+import io.github.jwtiyar.simplertask.data.local.dao.CompletionSnapshot
 import io.github.jwtiyar.simplertask.data.local.dao.TaskDao
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
 import io.github.jwtiyar.simplertask.data.local.entity.Task
@@ -74,5 +75,39 @@ class TaskLifecycleTest {
         coVerify { repository.updateTask(task.copy(isArchived = true)) }
         verify { reminders.cancelNotification(task) }
         verify { reminders.scheduleNotification(task.copy(isArchived = true)) }
+    }
+
+    @Test
+    fun resetCompletedReturnsSnapshotAndReschedulesPendingReminders() = runTest {
+        val completed = Task(
+            id = 3,
+            title = "Done task",
+            description = "",
+            isCompleted = true,
+            dueDateMillis = System.currentTimeMillis() + 60_000
+        )
+        val snapshot = CompletionSnapshot(taskIds = listOf(3), subtaskIds = listOf(9))
+        coEvery { repository.getAllTasksForBackup() } returns listOf(completed)
+        coEvery { repository.resetAllTasksToPending() } returns snapshot
+
+        val result = lifecycle.resetCompleted()
+
+        assertEquals(snapshot, result)
+        coVerify { repository.resetAllTasksToPending() }
+        verify { reminders.scheduleNotification(completed.copy(isCompleted = false)) }
+        verify { TaskWidgetProvider.updateAllWidgets(context) }
+    }
+
+    @Test
+    fun undoResetCompletedRestoresCompletionAndCancelsReminders() = runTest {
+        val snapshot = CompletionSnapshot(taskIds = listOf(3), subtaskIds = listOf(9))
+        val restoredTask = Task(id = 3, title = "Done task", description = "", isCompleted = true)
+        coEvery { repository.getAllTasksForBackup() } returns listOf(restoredTask)
+
+        lifecycle.undoResetCompleted(snapshot)
+
+        coVerify { repository.restoreCompletion(snapshot) }
+        verify(exactly = 1) { reminders.cancelNotification(restoredTask) }
+        verify(exactly = 1) { TaskWidgetProvider.updateAllWidgets(context) }
     }
 }

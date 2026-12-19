@@ -105,7 +105,7 @@
                     android:id="@+id/metadataFlow"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    app:constraint_referenced_ids="taskScheduledTime,chipPriority,iconRecurring,categoryContainer"
+                    app:constraint_referenced_ids="taskScheduledTime,chipPriority,iconRecurring,categoryContainer,subtaskProgressContainer"
                     app:flow_horizontalBias="0"
                     app:flow_horizontalGap="6dp"
                     app:flow_horizontalStyle="packed"
@@ -154,6 +154,37 @@
                     app:chipIcon="@drawable/ic_repeat_24dp"
                     app:chipIconSize="13dp"
                     tools:visibility="visible" />
+
+                <LinearLayout
+                    android:id="@+id/subtaskProgressContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone"
+                    app:layout_constrainedWidth="true"
+                    tools:visibility="visible">
+
+                    <ImageView
+                        android:id="@+id/subtaskProgressIcon"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="3dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_completed_24dp"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/subtaskProgressText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp"
+                        tools:text="2/3" />
+
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/categoryContainer"

@@ -279,4 +279,32 @@
     <string name="widget_title">Pending Tasks</string>
     <string name="widget_no_tasks">No pending tasks</string>
     <string name="widget_description">Shows your pending tasks on the home screen</string>
+
+    <!-- Today dashboard and calendar -->
+    <string name="today_dashboard_label">Today</string>
+    <string name="today_progress">%1$d of %2$d done</string>
+    <string name="today_progress_none">Nothing due today</string>
+    <string name="today_progress_description">Today: %1$d of %2$d tasks completed</string>
+    <string name="overdue_badge">%1$d overdue</string>
+    <string name="overdue_badge_description">%1$d overdue tasks</string>
+    <string name="open_calendar">Open calendar</string>
+    <string name="view_all_days">All days</string>
+    <string name="calendar_title">Calendar</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_show_all">Show all days</string>
+    <string name="calendar_day_description">%1$s: %2$d tasks, %3$d completed</string>
+    <string name="calendar_no_tasks">None</string>
+    <string name="week_day_description">%1$s: %2$d tasks, %3$d completed</string>
+    <string name="empty_day_title">Nothing due on this day</string>
+    <string name="empty_day_subtitle">Pick another day or add a task for this date.</string>
+    <string name="checklist_section_title">Checklist</string>
+    <string name="checklist_empty_hint">Break this task into small steps</string>
+    <string name="subtask_hint">Checklist item</string>
+    <string name="add_subtask">Add checklist item</string>
+    <string name="remove_subtask">Remove checklist item</string>
+    <string name="subtask_progress">%1$d/%2$d</string>
+    <string name="subtask_progress_description">%1$d of %2$d checklist items completed</string>
+    <string name="today_calendar_content_description">%1$s, %2$d of %3$d tasks completed</string>
 </resources>

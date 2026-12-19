@@ -40,6 +40,10 @@ class TaskDialogTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(clearTasksRule).around(activityRule)
 
+    private fun expandAdvancedOptions() {
+        onView(ViewMatchers.withId(R.id.btnMoreOptions)).perform(click())
+    }
+
     @Test
     fun fab_clickOpensAddTaskDialog() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
@@ -72,6 +76,7 @@ class TaskDialogTest {
     @Test
     fun dialog_descriptionInputFieldExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.editTextDescription))
             .check(matches(ViewMatchers.isDisplayed()))
     }
@@ -79,6 +84,7 @@ class TaskDialogTest {
     @Test
     fun dialog_priorityChipsExist() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.chipLow))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
         onView(ViewMatchers.withId(R.id.chipMedium))
@@ -90,6 +96,7 @@ class TaskDialogTest {
     @Test
     fun dialog_categorySpinnerExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.spinnerCategory))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -97,6 +104,7 @@ class TaskDialogTest {
     @Test
     fun dialog_reminderSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchReminder))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -104,6 +112,7 @@ class TaskDialogTest {
     @Test
     fun dialog_recurringSwitchExists() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.switchRecurring))
             .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.VISIBLE)))
     }
@@ -111,6 +120,7 @@ class TaskDialogTest {
     @Test
     fun dialog_defaultPriorityIsMedium() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.chipMedium))
             .check(matches(ViewMatchers.isChecked()))
     }
@@ -118,6 +128,7 @@ class TaskDialogTest {
     @Test
     fun quickDueTodayChip_enablesReminderAndPopulatesDateTime() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.editTextTitle)).perform(closeSoftKeyboard())
         onView(ViewMatchers.withId(R.id.chipDueToday)).perform(scrollTo(), click())
         onView(ViewMatchers.withId(R.id.switchReminder))
@@ -132,6 +143,7 @@ class TaskDialogTest {
     @Test
     fun quickDueTomorrowChip_enablesReminderAndPopulatesDateTime() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.editTextTitle)).perform(closeSoftKeyboard())
         onView(ViewMatchers.withId(R.id.chipDueTomorrow)).perform(scrollTo(), click())
         onView(ViewMatchers.withId(R.id.switchReminder))
@@ -144,6 +156,7 @@ class TaskDialogTest {
     @Test
     fun pastReminderTime_showsValidationErrorAndKeepsDialogOpen() {
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.editTextTitle))
             .perform(typeText("Past reminder check"), closeSoftKeyboard())
         onView(ViewMatchers.withId(R.id.chipDueToday)).perform(scrollTo(), click())

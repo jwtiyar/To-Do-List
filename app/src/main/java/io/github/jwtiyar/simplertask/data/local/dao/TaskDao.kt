@@ -3,9 +3,32 @@ package io.github.jwtiyar.simplertask.data.local.dao
 import androidx.room.*
 import androidx.paging.PagingSource
 import kotlinx.coroutines.flow.Flow
+import io.github.jwtiyar.simplertask.data.local.entity.Subtask
 import io.github.jwtiyar.simplertask.data.local.entity.Task
 import io.github.jwtiyar.simplertask.data.local.entity.getNextDueDate
 import io.github.jwtiyar.simplertask.data.local.entity.isRecurring
+
+data class TaskListRow(
+    @Embedded val task: Task,
+    @ColumnInfo(name = "subtask_total") val subtaskTotal: Int = 0,
+    @ColumnInfo(name = "subtask_done") val subtaskDone: Int = 0
+) {
+    fun toTask(): Task = task.apply {
+        subtaskTotal = this@TaskListRow.subtaskTotal
+        subtaskDone = this@TaskListRow.subtaskDone
+    }
+}
+
+data class DayCounts(
+    @ColumnInfo(name = "total") val total: Int,
+    @ColumnInfo(name = "completed") val completed: Int
+)
+
+/** IDs that were marked complete before a reset, kept so the reset can be undone. */
+data class CompletionSnapshot(
+    val taskIds: List<Int> = emptyList(),
+    val subtaskIds: List<Int> = emptyList()
+)
 
 @Dao
 interface TaskDao {
@@ -24,10 +47,15 @@ interface TaskDao {
                 notificationId = null,
                 parentTaskId = task.parentTaskId ?: task.id
             )
-            occurrence.copy(id = insertTask(occurrence).toInt())
+            val nextId = insertTask(occurrence).toInt()
+            copySubtasksForRecurrence(task.id, nextId)
+            occurrence.copy(id = nextId)
         }
         return Completion(task, next)
     }
+
+    @Query("INSERT INTO subtask (taskId, title, isCompleted, sortOrder) SELECT :newTaskId, title, 0, sortOrder FROM subtask WHERE taskId = :oldTaskId ORDER BY sortOrder ASC, id ASC")
+    suspend fun copySubtasksForRecurrence(oldTaskId: Int, newTaskId: Int)
 
     data class Completion(val original: Task, val next: Task?)
 
@@ -60,6 +88,12 @@ interface TaskDao {
     fun getArchivedTasksCount(): Flow<Int>
 
     // Paginated search for efficient large result set handling
+    @Query("""SELECT task.*,
+        (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id) AS subtask_total,
+        (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id AND subtask.isCompleted = 1) AS subtask_done
+        FROM task WHERE (title LIKE :query OR description LIKE :query) AND isArchived = 0 ORDER BY id DESC""")
+    fun searchTaskRowsPaged(query: String): PagingSource<Int, TaskListRow>
+
     @Query("SELECT * FROM task WHERE (title LIKE :query OR description LIKE :query) AND isArchived = 0 ORDER BY id DESC")
     fun searchTasksPaged(query: String): PagingSource<Int, Task>
 
@@ -67,16 +101,79 @@ interface TaskDao {
     @Query("SELECT * FROM task WHERE (title LIKE :query OR description LIKE :query) AND isArchived = 0 ORDER BY id DESC")
     fun searchTasks(query: String): Flow<List<Task>>
 
+    @Transaction
+    suspend fun resetAllTasksToPending(): CompletionSnapshot {
+        val taskIds = getActiveCompletedTaskIds()
+        val subtaskIds = getCompletedSubtaskIds()
+        resetAllTaskCompletion()
+        resetSubtaskCompletion()
+        return CompletionSnapshot(taskIds, subtaskIds)
+    }
+
+    @Query("SELECT id FROM task WHERE isCompleted = 1 AND isArchived = 0")
+    suspend fun getActiveCompletedTaskIds(): List<Int>
+
+    @Query("SELECT id FROM subtask WHERE isCompleted = 1")
+    suspend fun getCompletedSubtaskIds(): List<Int>
+
     @Query("UPDATE task SET isCompleted = 0 WHERE isCompleted = 1 AND isArchived = 0")
-    suspend fun resetAllTasksToPending()
+    suspend fun resetAllTaskCompletion()
+
+    @Query("UPDATE subtask SET isCompleted = 0 WHERE isCompleted = 1")
+    suspend fun resetSubtaskCompletion()
+
+    @Query("UPDATE task SET isCompleted = 1 WHERE id = :id AND isArchived = 0")
+    suspend fun markTaskCompleted(id: Int)
+
+    @Query("UPDATE subtask SET isCompleted = 1 WHERE id = :id")
+    suspend fun markSubtaskCompleted(id: Int)
+
+    @Transaction
+    suspend fun restoreCompletion(snapshot: CompletionSnapshot) {
+        snapshot.taskIds.forEach { markTaskCompleted(it) }
+        snapshot.subtaskIds.forEach { markSubtaskCompleted(it) }
+    }
     @Query("SELECT * FROM task WHERE isArchived = 0 ORDER BY id DESC")
     fun getAllTasks(): Flow<List<Task>>
 
     @Query("SELECT * FROM task WHERE isArchived = 0 ORDER BY id DESC")
     fun pagingAllTasks(): PagingSource<Int, Task>
 
+    @RawQuery(observedEntities = [Task::class, Subtask::class])
+    fun pagingSortedTaskRows(query: androidx.sqlite.db.SupportSQLiteQuery): PagingSource<Int, TaskListRow>
+
     @RawQuery(observedEntities = [Task::class])
     fun pagingSortedTasks(query: androidx.sqlite.db.SupportSQLiteQuery): PagingSource<Int, Task>
+
+    // Today dashboard queries. Day boundaries are local start-of-day inclusive / next-day exclusive.
+    @Query("""SELECT COUNT(*) AS total,
+        COALESCE(SUM(CASE WHEN isCompleted = 1 THEN 1 ELSE 0 END), 0) AS completed
+        FROM task
+        WHERE isArchived = 0 AND dueDateMillis IS NOT NULL
+        AND dueDateMillis >= :start AND dueDateMillis < :end""")
+    fun observeDayCounts(start: Long, end: Long): Flow<DayCounts>
+
+    @Query("""SELECT COUNT(*) FROM task
+        WHERE isArchived = 0 AND isCompleted = 0 AND dueDateMillis IS NOT NULL
+        AND dueDateMillis < :start""")
+    fun observeOverdueCount(start: Long): Flow<Int>
+
+    @Query("""SELECT * FROM task
+        WHERE isArchived = 0 AND dueDateMillis IS NOT NULL
+        AND dueDateMillis >= :start AND dueDateMillis < :end
+        ORDER BY dueDateMillis ASC, id DESC""")
+    fun observeTasksBetween(start: Long, end: Long): Flow<List<Task>>
+
+    @Query("""SELECT task.*,
+        (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id) AS subtask_total,
+        (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id AND subtask.isCompleted = 1) AS subtask_done
+        FROM task
+        WHERE isArchived = 0 AND dueDateMillis IS NOT NULL
+        AND ((dueDateMillis < :start AND isCompleted = 0)
+            OR (dueDateMillis >= :start AND dueDateMillis < :end))
+        ORDER BY CASE WHEN dueDateMillis < :start THEN 0 WHEN isCompleted = 0 THEN 1 ELSE 2 END,
+            dueDateMillis ASC, id DESC""")
+    fun pagingTodayTasks(start: Long, end: Long): PagingSource<Int, TaskListRow>
 
 
     @Query("SELECT * FROM task WHERE isCompleted = 0 AND isArchived = 0 ORDER BY id DESC")
@@ -130,7 +227,7 @@ interface TaskDao {
     fun getTasksCountByCategory(categoryId: Int): Flow<Int>
 
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTask(task: Task): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -150,6 +247,12 @@ interface TaskDao {
 
     @Query("SELECT * FROM task WHERE title = :title AND dueDateMillis = :dueDateMillis ORDER BY id DESC LIMIT 1")
     suspend fun getTaskByTitleAndDueDate(title: String, dueDateMillis: Long): Task?
+
+    @Query("SELECT COUNT(*) FROM subtask WHERE taskId = :taskId")
+    suspend fun getSubtaskCount(taskId: Int): Int
+
+    @Query("SELECT COUNT(*) FROM subtask WHERE taskId = :taskId AND isCompleted = 1")
+    suspend fun getCompletedSubtaskCount(taskId: Int): Int
 
     @Query("SELECT * FROM task WHERE id = :id LIMIT 1")
     suspend fun getTaskById(id: Long): Task?

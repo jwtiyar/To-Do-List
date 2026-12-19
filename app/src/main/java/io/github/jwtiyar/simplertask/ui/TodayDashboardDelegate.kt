@@ -1,0 +1,169 @@
+package io.github.jwtiyar.simplertask.ui
+
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.view.LayoutInflater
+import android.view.View
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.color.MaterialColors
+import dagger.hilt.android.scopes.ActivityScoped
+import io.github.jwtiyar.simplertask.MainActivity
+import io.github.jwtiyar.simplertask.R
+import io.github.jwtiyar.simplertask.databinding.ActivityMainBinding
+import io.github.jwtiyar.simplertask.databinding.ItemWeekDayBinding
+import io.github.jwtiyar.simplertask.ui.dialogs.CalendarDialog
+import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+import kotlin.math.roundToInt
+
+/**
+ * Drives the Today dashboard: daily progress, the selectable week strip and the calendar entry.
+ * Selecting a day puts the task list into local day browsing; tapping the selected day again
+ * returns to the regular list.
+ */
+@ActivityScoped
+class TodayDashboardDelegate @Inject constructor() {
+    private lateinit var activity: MainActivity
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var viewModel: TaskViewModel
+    private val weekDayBindings = mutableListOf<ItemWeekDayBinding>()
+
+    private val locale: Locale get() = Locale.getDefault()
+    private val weekDayFormatter: DateTimeFormatter get() = DateTimeFormatter.ofPattern("EEE", locale)
+    private val fullDateFormatter: DateTimeFormatter get() = DateTimeFormatter.ofPattern("EEE, MMM d", locale)
+
+    fun attach(activity: MainActivity, binding: ActivityMainBinding) {
+        this.activity = activity
+        this.binding = binding
+        this.viewModel = ViewModelProvider(activity)[TaskViewModel::class.java]
+    }
+
+    fun setup() {
+        val dashboard = binding.todayDashboard
+        val inflater = LayoutInflater.from(activity)
+        dashboard.weekStripContainer.removeAllViews()
+        weekDayBindings.clear()
+        repeat(7) {
+            val dayBinding = ItemWeekDayBinding.inflate(inflater, dashboard.weekStripContainer, false)
+            dashboard.weekStripContainer.addView(dayBinding.root)
+            weekDayBindings.add(dayBinding)
+        }
+        dashboard.btnOpenCalendar.setOnClickListener { CalendarDialog(activity, viewModel).show() }
+        dashboard.btnClearDayFilter.setOnClickListener { viewModel.selectDay(null) }
+
+        activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    combine(
+                        viewModel.dashboardState,
+                        viewModel.uiState.map { it.currentFilter }
+                    ) { state, filter -> state to filter }
+                        .collect { (state, filter) ->
+                            val visible = filter == TaskViewModel.TaskFilter.PENDING ||
+                                filter == TaskViewModel.TaskFilter.COMPLETED ||
+                                filter == TaskViewModel.TaskFilter.ALL
+                            dashboard.root.visibility = if (visible) View.VISIBLE else View.GONE
+                            if (visible) render(state)
+                        }
+                }
+            }
+        }
+    }
+
+    private fun render(state: TaskViewModel.DashboardState) {
+        val dashboard = binding.todayDashboard
+        val summary = state.todaySummary
+
+        dashboard.todayProgressText.text = if (summary.total == 0) {
+            activity.getString(R.string.today_progress_none)
+        } else {
+            activity.getString(R.string.today_progress, summary.completed, summary.total)
+        }
+        dashboard.todayProgressBar.progress = (summary.progress * 100).roundToInt()
+        dashboard.todayProgressBar.contentDescription = activity.getString(
+            R.string.today_progress_description,
+            summary.completed,
+            summary.total
+        )
+
+        if (state.overdueCount > 0) {
+            dashboard.overdueText.visibility = View.VISIBLE
+            dashboard.overdueText.text = activity.getString(R.string.overdue_badge, state.overdueCount)
+            dashboard.overdueText.contentDescription =
+                activity.getString(R.string.overdue_badge_description, state.overdueCount)
+        } else {
+            dashboard.overdueText.visibility = View.GONE
+        }
+
+        dashboard.btnClearDayFilter.visibility =
+            if (state.selectedDay != null) View.VISIBLE else View.GONE
+
+        val primary = MaterialColors.getColor(dashboard.root, com.google.android.material.R.attr.colorPrimary)
+        val onPrimary = MaterialColors.getColor(dashboard.root, com.google.android.material.R.attr.colorOnPrimary)
+        val todayContainer = MaterialColors.getColor(
+            dashboard.root,
+            com.google.android.material.R.attr.colorSecondaryContainer
+        )
+        val onTodayContainer = MaterialColors.getColor(
+            dashboard.root,
+            com.google.android.material.R.attr.colorOnSecondaryContainer
+        )
+        val onSurface = MaterialColors.getColor(dashboard.root, com.google.android.material.R.attr.colorOnSurface)
+        val onSurfaceVariant = MaterialColors.getColor(
+            dashboard.root,
+            com.google.android.material.R.attr.colorOnSurfaceVariant
+        )
+
+        state.weekDays.forEachIndexed { index, day ->
+            val item = weekDayBindings.getOrNull(index) ?: return@forEachIndexed
+            item.weekDayName.text = day.date.format(weekDayFormatter)
+            item.weekDayNumber.text = day.date.dayOfMonth.toString()
+
+            val numberBackground = when {
+                day.isSelected -> GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(primary)
+                }
+                day.isToday -> GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(todayContainer)
+                }
+                else -> null
+            }
+            item.weekDayNumber.background = numberBackground
+            item.weekDayNumber.setTextColor(
+                when {
+                    day.isSelected -> onPrimary
+                    day.isToday -> onTodayContainer
+                    else -> onSurface
+                }
+            )
+            item.weekDayName.setTextColor(if (day.isSelected) primary else onSurfaceVariant)
+
+            item.weekDayDot.visibility = if (day.summary.hasTasks) View.VISIBLE else View.INVISIBLE
+            item.weekDayDot.backgroundTintList = ColorStateList.valueOf(
+                if (day.summary.isComplete) onSurfaceVariant else primary
+            )
+
+            item.root.isSelected = day.isSelected
+            item.root.contentDescription = activity.getString(
+                R.string.week_day_description,
+                day.date.format(fullDateFormatter),
+                day.summary.total,
+                day.summary.completed
+            )
+            item.root.setOnClickListener {
+                val current = viewModel.selectedDay.value
+                viewModel.selectDay(if (current == day.date) null else day.date)
+            }
+        }
+    }
+}
