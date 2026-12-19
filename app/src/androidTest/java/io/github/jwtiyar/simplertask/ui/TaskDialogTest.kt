@@ -207,8 +207,24 @@ class TaskDialogTest {
         assertNull(restoredUncategorized!!.categoryId)
     }
 
+    private fun formatPickerInput(date: java.time.LocalDate): String {
+        val shortFormat = java.text.DateFormat.getDateInstance(
+            java.text.DateFormat.SHORT,
+            java.util.Locale.getDefault()
+        ) as java.text.SimpleDateFormat
+        val pattern = shortFormat.toPattern()
+            .replace(Regex("y+"), "yyyy")
+            .replace(Regex("M+"), "MM")
+            .replace(Regex("d+"), "dd")
+        return date.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()))
+    }
+
     @Test
     fun recurrenceEndDate_defaultsFromSelectedReminderAndRejectsEarlierEndDate() {
+        val futureDate = java.time.LocalDate.now().plusMonths(6)
+        val expectedDefaultDate = futureDate.plusMonths(1)
+        val earlierEndDate = futureDate.minusMonths(1)
+
         onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
         expandAdvancedOptions()
         onView(ViewMatchers.withId(R.id.editTextTitle))
@@ -218,7 +234,7 @@ class TaskDialogTest {
         onView(ViewMatchers.withId(com.google.android.material.R.id.mtrl_picker_header_toggle))
             .perform(click())
         onView(ViewMatchers.isAssignableFrom(android.widget.EditText::class.java))
-            .perform(replaceText("06/15/2027"), closeSoftKeyboard())
+            .perform(replaceText(formatPickerInput(futureDate)), closeSoftKeyboard())
         onView(ViewMatchers.withId(com.google.android.material.R.id.confirm_button))
             .perform(click())
 
@@ -229,7 +245,7 @@ class TaskDialogTest {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }.format(
             java.util.Date(
-                java.time.LocalDate.of(2027, 7, 15)
+                expectedDefaultDate
                     .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
             )
         )
@@ -241,7 +257,7 @@ class TaskDialogTest {
         onView(ViewMatchers.withId(com.google.android.material.R.id.mtrl_picker_header_toggle))
             .perform(click())
         onView(ViewMatchers.isAssignableFrom(android.widget.EditText::class.java))
-            .perform(replaceText("05/01/2027"), closeSoftKeyboard())
+            .perform(replaceText(formatPickerInput(earlierEndDate)), closeSoftKeyboard())
         onView(ViewMatchers.withId(com.google.android.material.R.id.confirm_button))
             .perform(click())
         onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())

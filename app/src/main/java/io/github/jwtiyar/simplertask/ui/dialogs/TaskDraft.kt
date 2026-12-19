@@ -59,6 +59,28 @@ data class TaskDraft(
         return localDate.atTime(reminderHour, reminderMinute).atZone(zone).toInstant().toEpochMilli()
     }
 
+    /** True when the user-editable reminder date and time match [other]. */
+    fun sameReminderAs(other: TaskDraft): Boolean =
+        reminderEnabled == other.reminderEnabled &&
+            reminderDateUtcMillis == other.reminderDateUtcMillis &&
+            reminderHour == other.reminderHour &&
+            reminderMinute == other.reminderMinute
+
+    /**
+     * Resolves the due timestamp to persist. Preserves [existingDueDateMillis] verbatim when
+     * the reminder date and time were not changed relative to [baseline], so overdue tasks
+     * whose stored timestamp has nonzero seconds/milliseconds can still be edited.
+     */
+    fun resolvedDueDateMillis(
+        baseline: TaskDraft,
+        existingDueDateMillis: Long?,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long? = if (reminderEnabled && existingDueDateMillis != null && sameReminderAs(baseline)) {
+        existingDueDateMillis
+    } else {
+        dueDateMillis(zone)
+    }
+
     fun toTask(existing: Task?, dueDateMillis: Long?): Task {
         val recurrence = if (recurring) recurrenceType else null
         val interval = if (recurring) parsedInterval() ?: 1 else 1

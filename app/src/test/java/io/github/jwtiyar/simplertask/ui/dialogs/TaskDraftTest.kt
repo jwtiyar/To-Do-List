@@ -229,6 +229,34 @@ class TaskDraftTest {
     }
 
     @Test
+    fun resolvedDueDateMillis_preservesOriginalSubMinuteTimestampWhenReminderUnchanged() {
+        val localZone = ZoneId.systemDefault()
+        val overdueWithSeconds = LocalDate.of(2025, 1, 10)
+            .atTime(LocalTime.of(14, 30, 27, 482_000_000))
+            .atZone(localZone).toInstant().toEpochMilli()
+        val task = Task(id = 9, title = "Overdue recurring", description = "", dueDateMillis = overdueWithSeconds)
+        val baseline = TaskDraft.fromTask(task, emptyList())
+
+        val checklistOnlyEdit = baseline.copy(subtasks = listOf(SubtaskDraft(title = "Added step")))
+        assertEquals(
+            overdueWithSeconds,
+            checklistOnlyEdit.resolvedDueDateMillis(baseline, overdueWithSeconds, localZone)
+        )
+
+        val timeChanged = baseline.copy(reminderMinute = 31)
+        val expectedRecomputed = LocalDate.of(2025, 1, 10)
+            .atTime(LocalTime.of(14, 31))
+            .atZone(localZone).toInstant().toEpochMilli()
+        assertEquals(
+            expectedRecomputed,
+            timeChanged.resolvedDueDateMillis(baseline, overdueWithSeconds, localZone)
+        )
+
+        val reminderDisabled = baseline.copy(reminderEnabled = false)
+        assertNull(reminderDisabled.resolvedDueDateMillis(baseline, overdueWithSeconds, localZone))
+    }
+
+    @Test
     fun toTask_clearsRecurrenceWhenRepeatIsOff() {
         val existing = Task(
             id = 5,

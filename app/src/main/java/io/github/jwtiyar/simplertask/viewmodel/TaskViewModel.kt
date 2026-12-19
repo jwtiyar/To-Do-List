@@ -146,23 +146,28 @@ class TaskViewModel @Inject constructor(
         day: LocalDate,
         filter: TaskFilter = TaskFilter.ALL
     ): Flow<androidx.paging.PagingData<Task>> {
-        val bounds = TaskDateUtils.dayBounds(day)
-        return repository.pageTasksForDay(
-            bounds.startInclusive,
-            bounds.endExclusive,
-            TaskRepository.TaskScope.valueOf(filter.name)
-        )
+        val scope = TaskRepository.TaskScope.valueOf(filter.name)
+        return dayAnchorFlow
+            .map { it.zone }
+            .distinctUntilChanged()
+            .flatMapLatest { zone ->
+                val bounds = TaskDateUtils.dayBounds(day, zone)
+                repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive, scope)
+            }
     }
 
     /** Per-day task counts for all 42 cells in the calendar month grid, including adjacent-month padding days. */
     fun observeMonthSummaries(
         month: YearMonth,
         locale: Locale = Locale.getDefault()
-    ): Flow<Map<LocalDate, DaySummary>> {
-        val bounds = TaskDateUtils.monthGridBounds(month, locale)
-        return repository.observeTasksBetween(bounds.startInclusive, bounds.endExclusive)
-            .map { DayProgress.summariesByDate(it) }
-    }
+    ): Flow<Map<LocalDate, DaySummary>> = dayAnchorFlow
+        .map { it.zone }
+        .distinctUntilChanged()
+        .flatMapLatest { zone ->
+            val bounds = TaskDateUtils.monthGridBounds(month, locale, zone)
+            repository.observeTasksBetween(bounds.startInclusive, bounds.endExclusive)
+                .map { DayProgress.summariesByDate(it, zone) }
+        }
 
     suspend fun getCategoriesForEditor() = repository.getAllCategories().first()
 

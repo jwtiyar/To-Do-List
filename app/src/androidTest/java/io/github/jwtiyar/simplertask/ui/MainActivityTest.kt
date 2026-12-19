@@ -440,4 +440,79 @@ class MainActivityTest {
                 )
             )
     }
+
+    @Test
+    fun editOverdueRecurringTaskWithNonzeroSeconds_allowsChecklistOnlyEdit() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val title = "Overdue rec ${System.nanoTime()}"
+        val base = System.currentTimeMillis() - 3_600_000L
+        val originalDueDateMillis = base - (base % 60_000L) + 27_482L
+        val taskId = runBlocking {
+            db.taskDao().insertTask(
+                Task(
+                    title = title,
+                    description = "",
+                    dueDateMillis = originalDueDateMillis,
+                    recurrenceType = io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType.DAILY,
+                    recurrenceInterval = 1
+                )
+            )
+        }
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withText(title)).perform(click())
+        onView(ViewMatchers.withId(R.id.btnAddSubtask)).perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.editSubtaskTitle))
+            .perform(scrollTo(), typeText("Check step"), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        var subtaskTitles: List<String> = emptyList()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            subtaskTitles = runBlocking { db.subtaskDao().getSubtasksForTask(taskId.toInt()).map { it.title } }
+            if (subtaskTitles == listOf("Check step")) break
+            Thread.sleep(100)
+        }
+        val saved = runBlocking { db.taskDao().getTaskById(taskId) }
+        assertEquals(listOf("Check step"), subtaskTitles)
+        assertEquals(originalDueDateMillis, saved?.dueDateMillis)
+    }
+
+    @Test
+    fun clearingRecurrenceInterval_showsValidationErrorBeforeAndAfterRotation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val title = "Interval check ${System.nanoTime()}"
+        val taskId = runBlocking {
+            db.taskDao().insertTask(
+                Task(
+                    title = title,
+                    description = "",
+                    recurrenceType = io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType.DAILY,
+                    recurrenceInterval = 3
+                )
+            )
+        }
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withText(title)).perform(click())
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo(), replaceText(""), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.hasErrorText(context.getString(R.string.recurrence_interval_error))))
+        assertEquals(3, runBlocking { db.taskDao().getTaskById(taskId)?.recurrenceInterval })
+
+        activityRule.scenario.recreate()
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText("")))
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editRecurrenceInterval))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.hasErrorText(context.getString(R.string.recurrence_interval_error))))
+        assertEquals(3, runBlocking { db.taskDao().getTaskById(taskId)?.recurrenceInterval })
+    }
 }

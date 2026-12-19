@@ -332,7 +332,7 @@ class TaskDialogManager @Inject constructor() {
                 reminderMinute = selectedMinute,
                 recurring = switchRecurring.isChecked,
                 recurrenceType = recurrenceType,
-                recurrenceInterval = editRecurrenceInterval.text?.toString()?.ifBlank { "1" }.orEmpty(),
+                recurrenceInterval = editRecurrenceInterval.text?.toString().orEmpty(),
                 recurrenceHasEndDate = radioEndDate.isChecked,
                 recurrenceEndDate = if (radioEndDate.isChecked) selectedRecurrenceEndDate else null,
                 subtasks = readSubtaskRows(),
@@ -366,7 +366,7 @@ class TaskDialogManager @Inject constructor() {
             else -> recurrenceTypes[0]
         }
         spinnerRecurrenceType.setText(initialRecurrenceText, false)
-        editRecurrenceInterval.setText(sourceDraft.recurrenceInterval.ifBlank { "1" })
+        editRecurrenceInterval.setText(sourceDraft.recurrenceInterval)
         switchReminder.isChecked = sourceDraft.reminderEnabled
         reminderDetailsLayout.visibility = if (sourceDraft.reminderEnabled) View.VISIBLE else View.GONE
         if (sourceDraft.reminderEnabled && selectedDate == null) {
@@ -536,7 +536,7 @@ class TaskDialogManager @Inject constructor() {
                 return@setOnClickListener
             }
 
-            val finalDueDateMillis = draft.dueDateMillis()
+            val finalDueDateMillis = draft.resolvedDueDateMillis(baselineDraft, existingTask?.dueDateMillis)
             if (finalDueDateMillis != null &&
                 finalDueDateMillis <= System.currentTimeMillis() &&
                 existingTask?.dueDateMillis != finalDueDateMillis

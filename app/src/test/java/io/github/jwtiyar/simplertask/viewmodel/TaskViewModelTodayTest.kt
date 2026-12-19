@@ -262,4 +262,48 @@ class TaskViewModelTodayTest {
         advanceUntilIdle()
         coVerify { taskLifecycle.restore(snapshot) }
     }
+
+    @Test
+    fun dayAndCalendarFlows_recomputeBoundsWhenTimezoneChanges() = runTest {
+        val utc = ZoneId.of("UTC")
+        val ny = ZoneId.of("America/New_York")
+        val day = LocalDate.of(2026, 12, 20)
+        val month = YearMonth.of(2026, 12)
+        val crossMidnightDue = java.time.ZonedDateTime.of(day, LocalTime.of(2, 0), utc).toInstant().toEpochMilli()
+        val task = Task(id = 7, title = "Late UTC", description = "", dueDateMillis = crossMidnightDue)
+
+        val utcDayBounds = TaskDateUtils.dayBounds(day, utc)
+        val nyDayBounds = TaskDateUtils.dayBounds(day, ny)
+        val utcGridBounds = TaskDateUtils.monthGridBounds(month, Locale.US, utc)
+        val nyGridBounds = TaskDateUtils.monthGridBounds(month, Locale.US, ny)
+
+        every { repository.pageTasksForDay(any(), any(), any()) } returns flowOf(PagingData.empty())
+        every { repository.observeTasksBetween(any(), any()) } returns flowOf(listOf(task))
+
+        val dayEmissions = mutableListOf<PagingData<Task>>()
+        val summaryEmissions = mutableListOf<Map<LocalDate, io.github.jwtiyar.simplertask.utils.DaySummary>>()
+        val dayJob = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).launch {
+            viewModel.getPagedTasksForDay(day, TaskViewModel.TaskFilter.PENDING).collect { dayEmissions.add(it) }
+        }
+        val calJob = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).launch {
+            viewModel.observeMonthSummaries(month, Locale.US).collect { summaryEmissions.add(it) }
+        }
+
+        viewModel.refreshToday(day, utc)
+        advanceUntilIdle()
+        verify { repository.pageTasksForDay(utcDayBounds.startInclusive, utcDayBounds.endExclusive, TaskRepository.TaskScope.PENDING) }
+        verify { repository.observeTasksBetween(utcGridBounds.startInclusive, utcGridBounds.endExclusive) }
+        assertEquals(1, summaryEmissions.last()[LocalDate.of(2026, 12, 20)]?.total)
+        assertNull(summaryEmissions.last()[LocalDate.of(2026, 12, 19)])
+
+        viewModel.refreshToday(day, ny)
+        advanceUntilIdle()
+        verify { repository.pageTasksForDay(nyDayBounds.startInclusive, nyDayBounds.endExclusive, TaskRepository.TaskScope.PENDING) }
+        verify { repository.observeTasksBetween(nyGridBounds.startInclusive, nyGridBounds.endExclusive) }
+        assertEquals(1, summaryEmissions.last()[LocalDate.of(2026, 12, 19)]?.total)
+        assertNull(summaryEmissions.last()[LocalDate.of(2026, 12, 20)])
+
+        dayJob.cancel()
+        calJob.cancel()
+    }
 }
