@@ -131,9 +131,18 @@ jobs:
               echo "Pull request closed or became a draft during review; skipping comment."
               exit 0
             fi
-            if [ "${current[0]}" != "$BASE_SHA" ] || [ "${current[1]}" != "$EVENT_HEAD_SHA" ]; then
-              echo "Pull request changed during review; this superseded run will not post."
+            if [ "${current[1]}" != "$EVENT_HEAD_SHA" ]; then
+              echo "Pull request head changed; this superseded run will not post."
               exit 0
+            fi
+            if [ "${current[0]}" != "$BASE_SHA" ]; then
+              if [ "$attempt" -eq 1 ]; then
+                BASE_SHA=${current[0]}
+                echo "Base branch advanced; retrying once with the updated base."
+                continue
+              fi
+              echo "Base branch advanced again; no current review was posted." >&2
+              exit 1
             fi
 
             if [ -n "$EXISTING" ]; then
