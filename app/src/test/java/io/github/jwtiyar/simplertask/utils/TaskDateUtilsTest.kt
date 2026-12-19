@@ -127,4 +127,20 @@ class TaskDateUtilsTest {
             ukBounds.endExclusive
         )
     }
+
+    @Test
+    fun millisUntilNextMidnight_computesLocalDelayIncludingDst() {
+        val lateEvening = ZonedDateTime.of(LocalDate.of(2026, 12, 19), LocalTime.of(23, 59, 30), zone)
+            .toInstant().toEpochMilli()
+        assertEquals(30_000L, TaskDateUtils.millisUntilNextMidnight(lateEvening, zone))
+
+        val nyZone = ZoneId.of("America/New_York")
+        val springStart = ZonedDateTime.of(LocalDate.of(2026, 3, 8), LocalTime.MIDNIGHT, nyZone)
+            .toInstant().toEpochMilli()
+        assertEquals(23L * 60 * 60 * 1000, TaskDateUtils.millisUntilNextMidnight(springStart, nyZone))
+
+        val fallStart = ZonedDateTime.of(LocalDate.of(2026, 11, 1), LocalTime.MIDNIGHT, nyZone)
+            .toInstant().toEpochMilli()
+        assertEquals(25L * 60 * 60 * 1000, TaskDateUtils.millisUntilNextMidnight(fallStart, nyZone))
+    }
 }

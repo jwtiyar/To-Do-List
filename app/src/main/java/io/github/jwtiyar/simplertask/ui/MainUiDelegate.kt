@@ -240,11 +240,12 @@ class MainUiDelegate @Inject constructor(
             onTaskAction = { task, action ->
                 if (action == TaskAction.DELETE) {
                     activity.lifecycleScope.launch {
-                        if (viewModel.deleteTaskForUndo(task)) {
+                        val deleted = viewModel.deleteTaskForUndo(task)
+                        if (deleted != null) {
                             viewModel.postSnackbar(
-                                activity.getString(R.string.task_deleted, task.title),
+                                activity.getString(R.string.task_deleted, deleted.task.title),
                                 activity.getString(R.string.undo),
-                                action = { viewModel.insertTask(task) }
+                                action = { viewModel.restoreDeletedTask(deleted) }
                             )
                         }
                     }

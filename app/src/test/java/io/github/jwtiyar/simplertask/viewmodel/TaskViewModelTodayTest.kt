@@ -198,4 +198,68 @@ class TaskViewModelTodayTest {
 
         assertEquals(false, saved)
     }
+
+    @Test
+    fun refreshToday_recomputesDashboardAcrossMidnightWeekBoundaryAndTimezoneChange() = runTest {
+        val utc = ZoneId.of("UTC")
+        val ny = ZoneId.of("America/New_York")
+        val sat = LocalDate.of(2026, 12, 19)
+        val sun = LocalDate.of(2026, 12, 20)
+        val locale = Locale.getDefault()
+
+        val satDay = TaskDateUtils.dayBounds(sat, utc)
+        val sunUtcDay = TaskDateUtils.dayBounds(sun, utc)
+        val sunNyDay = TaskDateUtils.dayBounds(sun, ny)
+        val satWeek = TaskDateUtils.weekBounds(sat, locale, utc)
+        val sunUtcWeek = TaskDateUtils.weekBounds(sun, locale, utc)
+        val sunNyWeek = TaskDateUtils.weekBounds(sun, locale, ny)
+
+        every { repository.observeDayCounts(any(), any()) } returns flowOf(io.github.jwtiyar.simplertask.data.local.dao.DayCounts(0, 0))
+        every { repository.observeOverdueCount(any()) } returns flowOf(0)
+        every { repository.observeTasksBetween(any(), any()) } returns flowOf(emptyList())
+
+        val job = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).launch {
+            viewModel.dashboardState.collect {}
+        }
+
+        viewModel.refreshToday(sat, utc)
+        advanceUntilIdle()
+        assertEquals(sat, viewModel.dashboardState.value.today)
+        verify { repository.observeDayCounts(satDay.startInclusive, satDay.endExclusive) }
+        verify { repository.observeOverdueCount(satDay.startInclusive) }
+        verify { repository.observeTasksBetween(satWeek.startInclusive, satWeek.endExclusive) }
+
+        viewModel.refreshToday(sun, utc)
+        advanceUntilIdle()
+        assertEquals(sun, viewModel.dashboardState.value.today)
+        assertTrue(viewModel.dashboardState.value.weekDays.any { it.date == sun && it.isToday })
+        verify { repository.observeDayCounts(sunUtcDay.startInclusive, sunUtcDay.endExclusive) }
+        verify { repository.observeOverdueCount(sunUtcDay.startInclusive) }
+        verify { repository.observeTasksBetween(sunUtcWeek.startInclusive, sunUtcWeek.endExclusive) }
+
+        viewModel.refreshToday(sun, ny)
+        advanceUntilIdle()
+        verify { repository.observeDayCounts(sunNyDay.startInclusive, sunNyDay.endExclusive) }
+        verify { repository.observeOverdueCount(sunNyDay.startInclusive) }
+        verify { repository.observeTasksBetween(sunNyWeek.startInclusive, sunNyWeek.endExclusive) }
+
+        job.cancel()
+    }
+
+    @Test
+    fun deleteTaskForUndo_returnsSnapshotAndRestoreDelegatesToLifecycle() = runTest {
+        val task = Task(id = 42, title = "Groceries", description = "")
+        val subtasks = listOf(
+            io.github.jwtiyar.simplertask.data.local.entity.Subtask(id = 1, taskId = 42, title = "Milk", sortOrder = 0)
+        )
+        val snapshot = io.github.jwtiyar.simplertask.task.TaskLifecycle.DeletedTask(task, subtasks)
+        coEvery { taskLifecycle.delete(42L) } returns snapshot
+
+        val deleted = viewModel.deleteTaskForUndo(task)
+        assertEquals(snapshot, deleted)
+
+        viewModel.restoreDeletedTask(deleted!!)
+        advanceUntilIdle()
+        coVerify { taskLifecycle.restore(snapshot) }
+    }
 }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.util.Locale
 import javax.inject.Inject
 
@@ -95,25 +96,30 @@ class TaskViewModel @Inject constructor(
     private val _selectedDay = MutableStateFlow<LocalDate?>(null)
     val selectedDay: StateFlow<LocalDate?> = _selectedDay.asStateFlow()
 
-    private val todayFlow = MutableStateFlow(LocalDate.now())
+    private data class DayAnchor(
+        val date: LocalDate = LocalDate.now(),
+        val zone: ZoneId = ZoneId.systemDefault()
+    )
+
+    private val dayAnchorFlow = MutableStateFlow(DayAnchor())
 
     /** Daily progress, overdue count and the week strip for the Today dashboard. */
-    val dashboardState: StateFlow<DashboardState> = combine(todayFlow, _selectedDay) { today, selected ->
-        today to selected
-    }.flatMapLatest { (today, selected) ->
-        val day = TaskDateUtils.dayBounds(today)
-        val week = TaskDateUtils.weekBounds(today)
+    val dashboardState: StateFlow<DashboardState> = combine(dayAnchorFlow, _selectedDay) { anchor, selected ->
+        anchor to selected
+    }.flatMapLatest { (anchor, selected) ->
+        val day = TaskDateUtils.dayBounds(anchor.date, anchor.zone)
+        val week = TaskDateUtils.weekBounds(anchor.date, Locale.getDefault(), anchor.zone)
         combine(
             repository.observeDayCounts(day.startInclusive, day.endExclusive),
             repository.observeOverdueCount(day.startInclusive),
             repository.observeTasksBetween(week.startInclusive, week.endExclusive)
         ) { counts, overdue, weekTasks ->
-            val summaries = DayProgress.summariesByDate(weekTasks)
+            val summaries = DayProgress.summariesByDate(weekTasks, anchor.zone)
             DashboardState(
-                today = today,
+                today = anchor.date,
                 todaySummary = DaySummary(counts.total, counts.completed),
                 overdueCount = overdue,
-                weekDays = DayProgress.weekState(TaskDateUtils.weekDays(today), summaries, today, selected),
+                weekDays = DayProgress.weekState(TaskDateUtils.weekDays(anchor.date), summaries, anchor.date, selected),
                 selectedDay = selected
             )
         }
@@ -128,9 +134,12 @@ class TaskViewModel @Inject constructor(
         _selectedDay.value = date
     }
 
-    /** Re-anchors the dashboard when the app returns to the foreground on a new day. */
-    fun refreshToday() {
-        todayFlow.value = LocalDate.now()
+    /** Re-anchors the dashboard when the local date or timezone changes. */
+    fun refreshToday(
+        date: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ) {
+        dayAnchorFlow.value = DayAnchor(date, zone)
     }
 
     fun getPagedTasksForDay(
@@ -409,12 +418,17 @@ class TaskViewModel @Inject constructor(
         }
     }
 
-    suspend fun deleteTaskForUndo(task: Task): Boolean = try {
+    suspend fun deleteTaskForUndo(task: Task): io.github.jwtiyar.simplertask.task.TaskLifecycle.DeletedTask? = try {
         taskLifecycle.delete(task.id.toLong())
-        true
     } catch (e: Exception) {
         postSnackbar(errorText(R.string.error_delete_task_detail, e))
-        false
+        null
+    }
+
+    fun restoreDeletedTask(deleted: io.github.jwtiyar.simplertask.task.TaskLifecycle.DeletedTask) {
+        launchWithError({ postSnackbar(errorText(R.string.error_restore_task_detail, it)) }) {
+            taskLifecycle.restore(deleted)
+        }
     }
 
     /**

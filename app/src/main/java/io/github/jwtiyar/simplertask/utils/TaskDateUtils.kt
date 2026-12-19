@@ -1,6 +1,7 @@
 package io.github.jwtiyar.simplertask.utils
 
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -75,5 +76,15 @@ object TaskDateUtils {
         val first = month.atDay(1)
         val gridStart = weekStart(first, locale)
         return (0L until 42L).map { gridStart.plusDays(it) }
+    }
+
+    /** Milliseconds from [nowMillis] until the next local midnight in [zone] (at least 1 ms). */
+    fun millisUntilNextMidnight(
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
+        val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return (nextMidnight - nowMillis).coerceAtLeast(1L)
     }
 }

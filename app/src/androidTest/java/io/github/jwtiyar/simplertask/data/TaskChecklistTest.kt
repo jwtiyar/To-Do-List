@@ -321,4 +321,51 @@ class TaskChecklistTest {
         assertEquals("Step 3", reconciled[1].title)
         assertTrue(reconciled[1].id != step2Id)
     }
+
+    @Test
+    fun deleteCapturesChecklistAtomicallyAndRestoreRecoversSnapshot() = runBlocking {
+        val lifecycle = TaskLifecycle(
+            TaskRepository(db.taskDao(), db.categoryDao(), db.subtaskDao()),
+            NotificationHelper(context),
+            context,
+            db
+        )
+        val task = lifecycle.createWithSubtasks(
+            Task(title = "Atomic delete", description = "Check"),
+            listOf(
+                Subtask(taskId = 0, title = "One", isCompleted = true, sortOrder = 0),
+                Subtask(taskId = 0, title = "Two", isCompleted = false, sortOrder = 1)
+            )
+        )
+        val currentSubtasks = db.subtaskDao().getSubtasksForTask(task.id)
+        assertTrue(
+            lifecycle.saveWithSubtasks(
+                task,
+                currentSubtasks + Subtask(id = 0, taskId = task.id, title = "Three", isCompleted = false, sortOrder = 2)
+            )
+        )
+
+        val deleted = lifecycle.delete(task.id.toLong())
+        assertNotNull(deleted)
+        assertEquals(listOf("One", "Two", "Three"), deleted!!.subtasks.map { it.title })
+        assertEquals(listOf(true, false, false), deleted.subtasks.map { it.isCompleted })
+        assertNull(db.taskDao().getTaskById(task.id.toLong()))
+        assertTrue(db.subtaskDao().getSubtasksForTask(task.id).isEmpty())
+
+        // Delete another task and discard the returned snapshot.
+        val discarded = lifecycle.createWithSubtasks(
+            Task(title = "Drop me", description = ""),
+            listOf(Subtask(taskId = 0, title = "Gone", sortOrder = 0))
+        )
+        assertNotNull(lifecycle.delete(discarded.id.toLong()))
+        assertNull(db.taskDao().getTaskById(discarded.id.toLong()))
+
+        // Restoring the first snapshot recovers the task and exact checklist state.
+        lifecycle.restore(deleted)
+        assertEquals("Atomic delete", db.taskDao().getTaskById(task.id.toLong())?.title)
+        val restored = db.subtaskDao().getSubtasksForTask(task.id)
+        assertEquals(listOf("One", "Two", "Three"), restored.map { it.title })
+        assertEquals(listOf(true, false, false), restored.map { it.isCompleted })
+        assertEquals(listOf(0, 1, 2), restored.map { it.sortOrder })
+    }
 }

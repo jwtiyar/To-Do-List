@@ -1,9 +1,14 @@
 package io.github.jwtiyar.simplertask.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -15,9 +20,16 @@ import io.github.jwtiyar.simplertask.R
 import io.github.jwtiyar.simplertask.databinding.ActivityMainBinding
 import io.github.jwtiyar.simplertask.databinding.ItemWeekDayBinding
 import io.github.jwtiyar.simplertask.ui.dialogs.CalendarDialog
+import io.github.jwtiyar.simplertask.utils.TaskDateUtils
 import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -73,6 +85,34 @@ class TodayDashboardDelegate @Inject constructor() {
                             dashboard.root.visibility = if (visible) View.VISIBLE else View.GONE
                             if (visible) render(state)
                         }
+                }
+                val clockChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+                launch {
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(context: Context?, intent: Intent?) {
+                            viewModel.refreshToday()
+                            clockChanges.tryEmit(Unit)
+                        }
+                    }
+                    val filter = IntentFilter().apply {
+                        addAction(Intent.ACTION_DATE_CHANGED)
+                        addAction(Intent.ACTION_TIME_CHANGED)
+                        addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                    }
+                    ContextCompat.registerReceiver(activity, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        activity.unregisterReceiver(receiver)
+                    }
+                }
+                launch {
+                    merge(flowOf(Unit), clockChanges).collectLatest {
+                        while (true) {
+                            delay(TaskDateUtils.millisUntilNextMidnight() + 50L)
+                            viewModel.refreshToday()
+                        }
+                    }
                 }
             }
         }

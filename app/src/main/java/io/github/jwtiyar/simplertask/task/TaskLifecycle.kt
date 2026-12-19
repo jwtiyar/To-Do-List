@@ -20,7 +20,11 @@ class TaskLifecycle @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: TaskDatabase
 ) {
-    private val deletedSubtasks = mutableMapOf<Int, List<Subtask>>()
+    /** Persisted task and checklist rows captured atomically on delete so undo can restore them. */
+    data class DeletedTask(
+        val task: Task,
+        val subtasks: List<Subtask> = emptyList()
+    )
 
     suspend fun backupData(): BackupManager.BackupData = database.withTransaction {
         BackupManager.BackupData(
@@ -88,20 +92,33 @@ class TaskLifecycle @Inject constructor(
                         val subtaskDao = database.subtaskDao()
                         val existingChildren = subtaskDao.getSubtasksForTask(existing.id)
                         val consumedSubtasks = mutableSetOf<Int>()
-                        var nextSortOrder = (existingChildren.maxOfOrNull { it.sortOrder } ?: -1) + 1
-                        val missingChildren = mutableListOf<Subtask>()
-                        for (incoming in incomingChildren) {
-                            val matched = existingChildren.firstOrNull {
+                        val matchedIncomingIndices = mutableSetOf<Int>()
+
+                        // Pass 1: match exact (title, isCompleted) pairs first so mixed duplicate titles keep their states.
+                        incomingChildren.forEachIndexed { index, incoming ->
+                            val exact = existingChildren.firstOrNull {
                                 it.id !in consumedSubtasks &&
                                     it.title == incoming.title &&
                                     it.isCompleted == incoming.isCompleted
-                            } ?: existingChildren.firstOrNull {
+                            }
+                            if (exact != null) {
+                                consumedSubtasks.add(exact.id)
+                                matchedIncomingIndices.add(index)
+                            }
+                        }
+
+                        // Pass 2: reconcile remaining incoming items by title or insert as missing.
+                        var nextSortOrder = (existingChildren.maxOfOrNull { it.sortOrder } ?: -1) + 1
+                        val missingChildren = mutableListOf<Subtask>()
+                        incomingChildren.forEachIndexed { index, incoming ->
+                            if (index in matchedIncomingIndices) return@forEachIndexed
+                            val byTitle = existingChildren.firstOrNull {
                                 it.id !in consumedSubtasks && it.title == incoming.title
                             }
-                            if (matched != null) {
-                                consumedSubtasks.add(matched.id)
-                                if (!matched.isCompleted && incoming.isCompleted) {
-                                    subtaskDao.updateSubtask(matched.copy(isCompleted = true))
+                            if (byTitle != null) {
+                                consumedSubtasks.add(byTitle.id)
+                                if (!byTitle.isCompleted && incoming.isCompleted) {
+                                    subtaskDao.updateSubtask(byTitle.copy(isCompleted = true))
                                 }
                             } else {
                                 missingChildren.add(
@@ -186,44 +203,47 @@ class TaskLifecycle @Inject constructor(
         return inserted
     }
 
-    suspend fun saveWithSubtasks(task: Task, subtasks: List<Subtask>): Boolean = database.withTransaction {
-        val previous = repository.getTaskById(task.id.toLong()) ?: return@withTransaction false
-        val updated = repository.updateTask(task)
-        if (updated == 0) return@withTransaction false
-        val subtaskDao = database.subtaskDao()
-        val existingById = subtaskDao.getSubtasksForTask(task.id).associateBy { it.id }
-        val normalized = subtasks
-            .filter { it.title.isNotBlank() }
-            .mapIndexed { index, subtask ->
-                subtask.copy(
-                    taskId = task.id,
-                    title = subtask.title.trim(),
-                    sortOrder = index
-                )
-            }
-        val keptIds = mutableSetOf<Int>()
-        val toInsert = mutableListOf<Subtask>()
-        for (item in normalized) {
-            val existing = if (item.id > 0 && item.id !in keptIds) existingById[item.id] else null
-            if (existing != null) {
-                keptIds.add(existing.id)
-                if (existing != item) {
-                    subtaskDao.updateSubtask(item)
+    suspend fun saveWithSubtasks(task: Task, subtasks: List<Subtask>): Boolean {
+        val previous = database.withTransaction {
+            val existingTask = database.taskDao().getTaskById(task.id.toLong()) ?: return@withTransaction null
+            val updated = database.taskDao().updateTask(task)
+            if (updated == 0) return@withTransaction null
+            val subtaskDao = database.subtaskDao()
+            val existingById = subtaskDao.getSubtasksForTask(task.id).associateBy { it.id }
+            val normalized = subtasks
+                .filter { it.title.isNotBlank() }
+                .mapIndexed { index, subtask ->
+                    subtask.copy(
+                        taskId = task.id,
+                        title = subtask.title.trim(),
+                        sortOrder = index
+                    )
                 }
-            } else {
-                toInsert.add(item.copy(id = 0))
+            val keptIds = mutableSetOf<Int>()
+            val toInsert = mutableListOf<Subtask>()
+            for (item in normalized) {
+                val existing = if (item.id > 0 && item.id !in keptIds) existingById[item.id] else null
+                if (existing != null) {
+                    keptIds.add(existing.id)
+                    if (existing != item) {
+                        subtaskDao.updateSubtask(item)
+                    }
+                } else {
+                    toInsert.add(item.copy(id = 0))
+                }
             }
-        }
-        existingById.keys
-            .filter { it !in keptIds }
-            .forEach { subtaskDao.deleteById(it) }
-        if (toInsert.isNotEmpty()) {
-            subtaskDao.insertSubtasks(toInsert)
-        }
+            existingById.keys
+                .filter { it !in keptIds }
+                .forEach { subtaskDao.deleteById(it) }
+            if (toInsert.isNotEmpty()) {
+                subtaskDao.insertSubtasks(toInsert)
+            }
+            existingTask
+        } ?: return false
         reminders.cancelNotification(previous)
         reminders.scheduleNotification(task)
         TaskWidgetProvider.updateAllWidgets(context)
-        true
+        return true
     }
 
     suspend fun complete(id: Long): Long? {
@@ -258,21 +278,26 @@ class TaskLifecycle @Inject constructor(
         TaskWidgetProvider.updateAllWidgets(context)
     }
 
-    suspend fun delete(id: Long) {
-        val task = repository.getTaskById(id) ?: return
-        deletedSubtasks[task.id] = database.subtaskDao().getSubtasksForTask(task.id)
-        repository.deleteTask(task)
-        reminders.cancelNotification(task)
+    suspend fun delete(id: Long): DeletedTask? {
+        val deleted = database.withTransaction {
+            val task = database.taskDao().getTaskById(id) ?: return@withTransaction null
+            val children = database.subtaskDao().getSubtasksForTask(task.id)
+            database.taskDao().deleteTask(task)
+            DeletedTask(task, children)
+        } ?: return null
+        reminders.cancelNotification(deleted.task)
         TaskWidgetProvider.updateAllWidgets(context)
+        return deleted
     }
 
-    suspend fun restore(task: Task) {
-        val children = deletedSubtasks.remove(task.id).orEmpty()
+    suspend fun restore(deleted: DeletedTask) = restore(deleted.task, deleted.subtasks)
+
+    suspend fun restore(task: Task, subtasks: List<Subtask> = emptyList()) {
         database.withTransaction {
             database.taskDao().insertRestoredTask(task)
-            if (children.isNotEmpty()) {
+            if (subtasks.isNotEmpty()) {
                 database.subtaskDao().insertSubtasks(
-                    children.mapIndexed { index, child ->
+                    subtasks.mapIndexed { index, child ->
                         child.copy(id = 0, taskId = task.id, sortOrder = index)
                     }
                 )

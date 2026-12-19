@@ -1,6 +1,7 @@
 package io.github.jwtiyar.simplertask.task
 
 import android.content.Context
+import androidx.room.withTransaction
 import io.github.jwtiyar.simplertask.data.local.dao.CompletionSnapshot
 import io.github.jwtiyar.simplertask.data.local.dao.TaskDao
 import io.github.jwtiyar.simplertask.data.local.entity.RecurrenceType
@@ -16,8 +17,11 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -109,5 +113,48 @@ class TaskLifecycleTest {
         coVerify { repository.restoreCompletion(snapshot) }
         verify(exactly = 1) { reminders.cancelNotification(restoredTask) }
         verify(exactly = 1) { TaskWidgetProvider.updateAllWidgets(context) }
+    }
+
+    @Test
+    fun saveWithSubtasksSkipsSideEffectsWhenTransactionRollsBack() = runTest {
+        val db = mockk<TaskDatabase>()
+        val txLifecycle = TaskLifecycle(repository, reminders, context, db)
+        val task = Task(id = 10, title = "Updated", description = "", dueDateMillis = System.currentTimeMillis() + 60_000)
+        mockkStatic("androidx.room.RoomDatabaseKt")
+        try {
+            coEvery { db.withTransaction(any<suspend () -> Task?>()) } throws IllegalStateException("commit failed")
+
+            val failure = runCatching { txLifecycle.saveWithSubtasks(task, emptyList()) }.exceptionOrNull()
+
+            assertEquals("commit failed", failure?.message)
+            verify(exactly = 0) { reminders.cancelNotification(any()) }
+            verify(exactly = 0) { reminders.scheduleNotification(any()) }
+            verify(exactly = 0) { TaskWidgetProvider.updateAllWidgets(any()) }
+        } finally {
+            unmockkStatic("androidx.room.RoomDatabaseKt")
+        }
+    }
+
+    @Test
+    fun saveWithSubtasksRunsSideEffectsOnlyAfterTransactionCommits() = runTest {
+        val db = mockk<TaskDatabase>()
+        val txLifecycle = TaskLifecycle(repository, reminders, context, db)
+        val previous = Task(id = 10, title = "Old", description = "", dueDateMillis = System.currentTimeMillis() + 60_000)
+        val updated = previous.copy(title = "New")
+        mockkStatic("androidx.room.RoomDatabaseKt")
+        try {
+            coEvery { db.withTransaction(any<suspend () -> Task?>()) } returns previous
+
+            val saved = txLifecycle.saveWithSubtasks(updated, emptyList())
+
+            assertEquals(true, saved)
+            verifyOrder {
+                reminders.cancelNotification(previous)
+                reminders.scheduleNotification(updated)
+                TaskWidgetProvider.updateAllWidgets(context)
+            }
+        } finally {
+            unmockkStatic("androidx.room.RoomDatabaseKt")
+        }
     }
 }

@@ -330,4 +330,65 @@ class TaskCompletionTest {
         assertEquals(listOf("Step 1", "Step 2", "Step 3"), reconciled.map { it.title })
         assertEquals(listOf(true, true, false), reconciled.map { it.isCompleted })
     }
+
+    @Test
+    fun mergeImportPreservesMixedCompletionStatesForDuplicateSubtaskTitles() = runBlocking {
+        val dao = database.taskDao()
+        val subtaskDao = database.subtaskDao()
+        val lifecycle = TaskLifecycle(
+            TaskRepository(dao, database.categoryDao(), subtaskDao),
+            NotificationHelper(ApplicationProvider.getApplicationContext()),
+            ApplicationProvider.getApplicationContext(),
+            database
+        )
+
+        // Case 1: existing [Step (done=true)], incoming [Step (done=false), Step (done=true)]
+        val firstTaskId = dao.insertTask(Task(title = "Dup A", description = "")).toInt()
+        subtaskDao.insertSubtask(Subtask(taskId = firstTaskId, title = "Step", isCompleted = true, sortOrder = 0))
+        val firstBackup = BackupManager.BackupData(
+            tasks = listOf(dao.getTaskById(firstTaskId.toLong())!!),
+            categories = emptyList(),
+            includesCategories = true,
+            subtasks = listOf(
+                Subtask(id = 201, taskId = firstTaskId, title = "Step", isCompleted = false, sortOrder = 0),
+                Subtask(id = 202, taskId = firstTaskId, title = "Step", isCompleted = true, sortOrder = 1)
+            )
+        )
+        assertEquals(0, lifecycle.importBackup(firstBackup, replaceExisting = false))
+        val firstMerged = subtaskDao.getSubtasksForTask(firstTaskId)
+        assertEquals(2, firstMerged.size)
+        assertEquals(1, firstMerged.count { it.isCompleted })
+        assertEquals(1, firstMerged.count { !it.isCompleted })
+
+        // Repeat import stays idempotent.
+        assertEquals(0, lifecycle.importBackup(firstBackup, replaceExisting = false))
+        val firstRepeated = subtaskDao.getSubtasksForTask(firstTaskId)
+        assertEquals(2, firstRepeated.size)
+        assertEquals(1, firstRepeated.count { it.isCompleted })
+        assertEquals(1, firstRepeated.count { !it.isCompleted })
+
+        // Case 2: existing [Step (done=false)], incoming [Step (done=true), Step (done=false)]
+        val secondTaskId = dao.insertTask(Task(title = "Dup B", description = "")).toInt()
+        subtaskDao.insertSubtask(Subtask(taskId = secondTaskId, title = "Step", isCompleted = false, sortOrder = 0))
+        val secondBackup = BackupManager.BackupData(
+            tasks = listOf(dao.getTaskById(secondTaskId.toLong())!!),
+            categories = emptyList(),
+            includesCategories = true,
+            subtasks = listOf(
+                Subtask(id = 301, taskId = secondTaskId, title = "Step", isCompleted = true, sortOrder = 0),
+                Subtask(id = 302, taskId = secondTaskId, title = "Step", isCompleted = false, sortOrder = 1)
+            )
+        )
+        assertEquals(0, lifecycle.importBackup(secondBackup, replaceExisting = false))
+        val secondMerged = subtaskDao.getSubtasksForTask(secondTaskId)
+        assertEquals(2, secondMerged.size)
+        assertEquals(1, secondMerged.count { it.isCompleted })
+        assertEquals(1, secondMerged.count { !it.isCompleted })
+
+        assertEquals(0, lifecycle.importBackup(secondBackup, replaceExisting = false))
+        val secondRepeated = subtaskDao.getSubtasksForTask(secondTaskId)
+        assertEquals(2, secondRepeated.size)
+        assertEquals(1, secondRepeated.count { it.isCompleted })
+        assertEquals(1, secondRepeated.count { !it.isCompleted })
+    }
 }

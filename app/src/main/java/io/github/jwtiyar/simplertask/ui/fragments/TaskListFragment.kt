@@ -417,13 +417,16 @@ class TaskListFragment : Fragment() {
 
     private fun deleteTaskWithUndo(task: Task, position: Int? = null) {
         viewLifecycleOwner.lifecycleScope.launch {
-            if (taskViewModel.deleteTaskForUndo(task)) {
+            val deleted = taskViewModel.deleteTaskForUndo(task)
+            if (deleted != null) {
                 taskViewModel.postSnackbar(
-                    message = getString(R.string.task_deleted, task.title),
+                    message = getString(R.string.task_deleted, deleted.task.title),
                     actionLabel = getString(R.string.undo),
-                    action = { taskViewModel.insertTask(task) }
+                    action = { taskViewModel.restoreDeletedTask(deleted) }
                 )
-            } else position?.let(taskAdapter::notifyItemChanged)
+            } else {
+                position?.let(taskAdapter::notifyItemChanged)
+            }
         }
     }
 
