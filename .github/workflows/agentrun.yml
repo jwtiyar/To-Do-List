@@ -12,7 +12,7 @@ jobs:
   review:
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null) }}
     concurrency:
-      group: agentrun-review-${{ github.event.pull_request.number }}
+      group: agentrun-review-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
@@ -27,6 +27,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -48,7 +49,11 @@ jobs:
               exit 0
             fi
             BASE_SHA=${revisions[0]}
-            HEAD_SHA=${revisions[1]}
+            if [ "${revisions[1]}" != "$EVENT_HEAD_SHA" ]; then
+              echo "Pull request head changed; this superseded run will not review or post."
+              exit 0
+            fi
+            HEAD_SHA=$EVENT_HEAD_SHA
             RESULT="$RUNNER_TEMP/agentrun-review-$attempt.json"
             REQUEST="$RUNNER_TEMP/agentrun-request-$attempt.json"
 
@@ -126,13 +131,9 @@ jobs:
               echo "Pull request closed or became a draft during review; skipping comment."
               exit 0
             fi
-            if [ "${current[0]}" != "$BASE_SHA" ] || [ "${current[1]}" != "$HEAD_SHA" ]; then
-              if [ "$attempt" -eq 1 ]; then
-                echo "Pull request changed during review; retrying once with current revisions."
-                continue
-              fi
-              echo "Pull request changed again; no current review was posted." >&2
-              exit 1
+            if [ "${current[0]}" != "$BASE_SHA" ] || [ "${current[1]}" != "$EVENT_HEAD_SHA" ]; then
+              echo "Pull request changed during review; this superseded run will not post."
+              exit 0
             fi
 
             if [ -n "$EXISTING" ]; then
