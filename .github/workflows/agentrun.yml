@@ -1,0 +1,94 @@
+name: AgentRun PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: agentrun-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install AgentRun CLI
+        run: curl -fsSL https://agentrun.ai/install | sh -s -- --no-start
+
+      - name: Review pull request with AgentRun
+        id: review
+        env:
+          AGENTRUN_API_KEY: ${{ secrets.AGENTRUN_API_KEY }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          AGENTRUN="$HOME/.agentrun/bin/agentrun"
+          RESULT="$RUNNER_TEMP/agentrun-review.json"
+          REQUEST="$RUNNER_TEMP/agentrun-request.json"
+          REVIEW="$RUNNER_TEMP/agentrun-review.md"
+
+          jq -n --arg url "$PR_URL" \
+            '{input: {content: ("Review " + $url)}}' > "$REQUEST"
+
+          set +e
+          "$AGENTRUN" runs start wc700a84f6c-todo-list-pr-reviewer \
+            --base-url https://api.agentrun.ai/v2 \
+            --idempotency-key "pr-${PR_NUMBER}-${HEAD_SHA}" \
+            --effort medium \
+            --max-cost-usd 10 \
+            --wait \
+            --timeout 900 \
+            --body "@$REQUEST" > "$RESULT"
+          RUN_STATUS=$?
+          set -e
+
+          if [ "$RUN_STATUS" -ne 0 ]; then
+            jq '{run_id, status, error, pending, console_url}' "$RESULT"
+            echo "AgentRun did not complete the review (exit $RUN_STATUS)." >&2
+            exit "$RUN_STATUS"
+          fi
+
+          RUN_ID=$(jq -er '.run_id' "$RESULT")
+          RUN_URL=$(jq -er '.console_url' "$RESULT")
+          VERDICT=$(jq -er '.result.output.verdict' "$RESULT")
+          jq -er '.result.output.review' "$RESULT" > "$REVIEW"
+
+          case "$VERDICT" in
+            no_issues)
+              printf 'No new issues 🎉\n' > "$RUNNER_TEMP/pr-comment.md"
+              ;;
+            issues_found)
+              {
+                echo "### AgentRun code review"
+                echo
+                cat "$REVIEW"
+                echo
+                echo "---"
+                echo "Powered by [AgentRun]($RUN_URL) · GPT-6.3 Astra medium · Codex"
+                echo "<!-- agentrun-review head:${HEAD_SHA} -->"
+              } > "$RUNNER_TEMP/pr-comment.md"
+              ;;
+            *)
+              echo "AgentRun returned an invalid review verdict: $VERDICT" >&2
+              exit 1
+              ;;
+          esac
+
+          echo "review=$RUNNER_TEMP/pr-comment.md" >> "$GITHUB_OUTPUT"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/pr-comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment review on pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr comment "$PR_NUMBER" --body-file "${{ steps.review.outputs.review }}"
