@@ -60,12 +60,12 @@ jobs:
             REQUEST="$RUNNER_TEMP/agentrun-request-$attempt.json"
 
             gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --paginate --slurp > "$COMMENTS_JSON"
-            PREV_HEAD_SHA=$(HEAD="$HEAD_SHA" jq -r '
+            PREV_HEAD_SHA=$(BASE="$BASE_SHA" HEAD="$HEAD_SHA" jq -r '
               [.[][]
                | select(.user.login == "github-actions[bot]" and (.body | type == "string"))
-               | (try (.body | capture("<!-- agentrun-review [^>]* head:(?<head>[0-9a-f]{40})[^>]*-->")) catch empty)
-               | .head
-               | select(. != $ENV.HEAD)]
+               | (try (.body | capture("<!-- agentrun-review base:(?<base>[0-9a-f]{40})(?: prev:[0-9a-f]{40})? head:(?<head>[0-9a-f]{40}) -->\\s*\\z")) catch empty)
+               | select(.base == $ENV.BASE and .head != $ENV.HEAD)
+               | .head]
               | last // empty
             ' "$COMMENTS_JSON")
 
@@ -75,14 +75,19 @@ jobs:
               COMPARE_JSON="$RUNNER_TEMP/agentrun-compare-$attempt.json"
               if gh api "repos/$REPOSITORY/compare/${PREV_HEAD_SHA}...${HEAD_SHA}" > "$COMPARE_JSON" 2>/dev/null; then
                 COMPARE_STATUS=$(jq -r '.status // empty' "$COMPARE_JSON")
-                COMPARE_FILES=$(jq -r '(.files // []) | length' "$COMPARE_JSON")
+                COMPARE_FILES=$(jq -r 'if (.files | type) == "array" then (.files | length) else -1 end' "$COMPARE_JSON")
+                COMMITS_TRUNCATED=$(jq -r 'if ((.total_commits // 0) > ((.commits // []) | length)) then "true" else "false" end' "$COMPARE_JSON")
+                HAS_MERGE_COMMIT=$(jq -r 'if ((.commits // []) | any((.parents // []) | length > 1)) then "true" else "false" end' "$COMPARE_JSON")
                 if [ "$COMPARE_STATUS" = "ahead" ]; then
-                  if [ "$COMPARE_FILES" -eq 0 ]; then
+                  if [ "$COMMITS_TRUNCATED" = "true" ] || [ "$HAS_MERGE_COMMIT" = "true" ] || [ "$COMPARE_FILES" -lt 0 ]; then
+                    echo "Changes between $PREV_HEAD_SHA and $HEAD_SHA include merge commits, truncated history, or incomplete file list; falling back to full PR review."
+                  elif [ "$COMPARE_FILES" -eq 0 ]; then
                     echo "No file changes between $PREV_HEAD_SHA and $HEAD_SHA; skipping review."
                     exit 0
+                  else
+                    REVIEW_MODE="incremental"
+                    COMPARE_BASE="$PREV_HEAD_SHA"
                   fi
-                  REVIEW_MODE="incremental"
-                  COMPARE_BASE="$PREV_HEAD_SHA"
                 elif [ "$COMPARE_STATUS" = "identical" ]; then
                   echo "Head $HEAD_SHA is identical to previously reviewed $PREV_HEAD_SHA; skipping review."
                   exit 0
