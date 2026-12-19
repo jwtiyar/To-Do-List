@@ -2,7 +2,7 @@ name: AgentRun PR Review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   review:
-    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null) }}
     runs-on: ubuntu-latest
     steps:
       - name: Install AgentRun CLI
@@ -26,6 +26,7 @@ jobs:
           AGENTRUN_API_KEY: ${{ secrets.AGENTRUN_API_KEY }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -40,7 +41,7 @@ jobs:
           set +e
           "$AGENTRUN" runs start wc700a84f6c-todo-list-pr-reviewer \
             --base-url https://api.agentrun.ai/v2 \
-            --idempotency-key "pr-${PR_NUMBER}-${HEAD_SHA}" \
+            --idempotency-key "pr-${PR_NUMBER}-${BASE_SHA}-${HEAD_SHA}" \
             --effort medium \
             --max-cost-usd 10 \
             --wait \
