@@ -10,6 +10,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 /** Editable checklist row inside [TaskDraft]. */
 data class SubtaskDraft(
@@ -196,6 +197,26 @@ data class TaskDraft(
         private const val KEY_SUBTASK_IDS = "subtaskIds"
         private const val KEY_SUBTASK_TITLES = "subtaskTitles"
         private const val KEY_SUBTASK_COMPLETED = "subtaskCompleted"
+
+        /** Initial draft for a new task, pre-selecting [defaultDate] when a day filter is active. */
+        fun forNewTask(
+            defaultDate: LocalDate?,
+            now: ZonedDateTime = ZonedDateTime.now()
+        ): TaskDraft {
+            if (defaultDate == null) return TaskDraft()
+            val (hour, minute) = if (defaultDate.isEqual(now.toLocalDate())) {
+                if (now.hour < 23) (now.hour + 1) to 0 else 23 to 59
+            } else {
+                9 to 0
+            }
+            return TaskDraft(
+                reminderEnabled = true,
+                reminderDateUtcMillis = defaultDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                reminderHour = hour,
+                reminderMinute = minute,
+                expanded = true
+            )
+        }
 
         fun fromTask(task: Task, subtasks: List<Subtask>): TaskDraft {
             val due = task.dueDateMillis

@@ -67,14 +67,16 @@
         app:trackCornerRadius="4dp"
         app:trackThickness="6dp" />
 
-    <LinearLayout
-        android:id="@+id/weekStripContainer"
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/weekStripRecyclerView"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:layout_marginEnd="8dp"
-        android:baselineAligned="false"
-        android:orientation="horizontal" />
+        android:clipToPadding="false"
+        android:nestedScrollingEnabled="false"
+        android:overScrollMode="ifContentScrolls"
+        android:paddingEnd="8dp"
+        tools:listitem="@layout/item_week_day" />
 
     <LinearLayout
         android:layout_width="match_parent"

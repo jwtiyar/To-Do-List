@@ -19,6 +19,8 @@ import androidx.paging.PagingData
 import androidx.paging.insertSeparators
 import androidx.paging.map
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jwtiyar.simplertask.MainActivity
@@ -57,6 +59,8 @@ class TaskListFragment : Fragment() {
     private lateinit var taskAdapter: TaskPagingAdapter
     private var swipeCallback: TaskSwipeCallback? = null
     private var itemTouchHelper: ItemTouchHelper? = null
+    private var latestRefreshState: LoadState = LoadState.Loading
+    private var adapterDataObserver: RecyclerView.AdapterDataObserver? = null
 
     @Inject
     lateinit var dialogManager: TaskDialogManager
@@ -161,6 +165,29 @@ class TaskListFragment : Fragment() {
         )
 
         binding.recyclerView.setupVertical(taskAdapter)
+        val observer = object : RecyclerView.AdapterDataObserver() {
+            override fun onChanged() {
+                syncEmptyVisibility()
+            }
+
+            override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
+                syncEmptyVisibility()
+                if (positionStart == 0 && itemCount > 0) {
+                    val recyclerView = _binding?.recyclerView ?: return
+                    val layoutManager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+                    val firstVisible = layoutManager.findFirstVisibleItemPosition()
+                    if (firstVisible == RecyclerView.NO_POSITION || firstVisible <= itemCount) {
+                        recyclerView.scrollToPosition(0)
+                    }
+                }
+            }
+
+            override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) {
+                syncEmptyVisibility()
+            }
+        }
+        taskAdapter.registerAdapterDataObserver(observer)
+        adapterDataObserver = observer
         setupSwipeActions()
     }
 
@@ -348,11 +375,8 @@ class TaskListFragment : Fragment() {
 
                 launch {
                     taskAdapter.loadStateFlow.collectLatest { loadStates: CombinedLoadStates ->
-                        val currentBinding = _binding ?: return@collectLatest
-                        val isEmpty = loadStates.refresh is LoadState.NotLoading &&
-                            taskAdapter.itemCount == 0
-                        currentBinding.emptyStateView.visibility = if (isEmpty) View.VISIBLE else View.GONE
-                        currentBinding.recyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+                        latestRefreshState = loadStates.refresh
+                        syncEmptyVisibility()
 
                         val errorState = loadStates.refresh as? LoadState.Error
                             ?: loadStates.append as? LoadState.Error
@@ -360,6 +384,12 @@ class TaskListFragment : Fragment() {
                         errorState?.let {
                             taskViewModel.postSnackbar(it.error.message ?: getString(R.string.error_generic))
                         }
+                    }
+                }
+
+                launch {
+                    taskAdapter.onPagesUpdatedFlow.collect {
+                        syncEmptyVisibility()
                     }
                 }
 
@@ -430,7 +460,17 @@ class TaskListFragment : Fragment() {
         }
     }
 
+    private fun syncEmptyVisibility() {
+        val currentBinding = _binding ?: return
+        val isEmpty = taskAdapter.itemCount == 0 && latestRefreshState is LoadState.NotLoading
+        currentBinding.emptyStateView.visibility = if (isEmpty) View.VISIBLE else View.GONE
+        currentBinding.recyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+    }
+
     override fun onDestroyView() {
+        adapterDataObserver?.let(taskAdapter::unregisterAdapterDataObserver)
+        adapterDataObserver = null
+        latestRefreshState = LoadState.Loading
         super.onDestroyView()
         _binding = null
     }

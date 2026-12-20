@@ -103,23 +103,33 @@ class TaskViewModel @Inject constructor(
 
     private val dayAnchorFlow = MutableStateFlow(DayAnchor())
 
-    /** Daily progress, overdue count and the week strip for the Today dashboard. */
+    /** Daily progress, overdue count and the scrollable date strip for the Today dashboard. */
     val dashboardState: StateFlow<DashboardState> = combine(dayAnchorFlow, _selectedDay) { anchor, selected ->
         anchor to selected
     }.flatMapLatest { (anchor, selected) ->
         val day = TaskDateUtils.dayBounds(anchor.date, anchor.zone)
-        val week = TaskDateUtils.weekBounds(anchor.date, Locale.getDefault(), anchor.zone)
+        val stripCenter = if (
+            selected != null &&
+            (selected.isBefore(anchor.date.minusDays(TaskDateUtils.STRIP_DAYS_BEFORE)) ||
+                selected.isAfter(anchor.date.plusDays(TaskDateUtils.STRIP_DAYS_AFTER)))
+        ) {
+            selected
+        } else {
+            anchor.date
+        }
+        val stripDays = TaskDateUtils.dateStripDays(stripCenter)
+        val stripBounds = TaskDateUtils.dateStripBounds(stripCenter, zone = anchor.zone)
         combine(
             repository.observeDayCounts(day.startInclusive, day.endExclusive),
             repository.observeOverdueCount(day.startInclusive),
-            repository.observeTasksBetween(week.startInclusive, week.endExclusive)
-        ) { counts, overdue, weekTasks ->
-            val summaries = DayProgress.summariesByDate(weekTasks, anchor.zone)
+            repository.observeTasksBetween(stripBounds.startInclusive, stripBounds.endExclusive)
+        ) { counts, overdue, stripTasks ->
+            val summaries = DayProgress.summariesByDate(stripTasks, anchor.zone)
             DashboardState(
                 today = anchor.date,
                 todaySummary = DaySummary(counts.total, counts.completed),
                 overdueCount = overdue,
-                weekDays = DayProgress.weekState(TaskDateUtils.weekDays(anchor.date), summaries, anchor.date, selected),
+                weekDays = DayProgress.weekState(stripDays, summaries, anchor.date, selected),
                 selectedDay = selected
             )
         }
@@ -132,6 +142,15 @@ class TaskViewModel @Inject constructor(
     /** Selects a local day for browsing, or null to return to the regular task list. */
     fun selectDay(date: LocalDate?) {
         _selectedDay.value = date
+    }
+
+    /** Aligns the active day filter after creating a task so the new task is visible immediately. */
+    fun alignSelectedDayAfterCreate(task: Task, zone: ZoneId = dayAnchorFlow.value.zone) {
+        val currentDay = _selectedDay.value ?: return
+        val taskDay = task.dueDateMillis?.let { DayProgress.dateOf(it, zone) }
+        if (taskDay != currentDay) {
+            _selectedDay.value = taskDay
+        }
     }
 
     /** Re-anchors the dashboard when the local date or timezone changes. */

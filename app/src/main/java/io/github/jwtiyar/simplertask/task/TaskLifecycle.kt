@@ -188,7 +188,7 @@ class TaskLifecycle @Inject constructor(
 
     suspend fun createWithSubtasks(task: Task, subtasks: List<Subtask>): Task {
         val inserted = database.withTransaction {
-            val id = repository.insertTask(task)
+            val id = database.taskDao().insertTask(task)
             val saved = task.copy(id = id.toInt())
             val children = subtasks
                 .filter { it.title.isNotBlank() }

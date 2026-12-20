@@ -515,4 +515,115 @@ class MainActivityTest {
             .check(matches(ViewMatchers.hasErrorText(context.getString(R.string.recurrence_interval_error))))
         assertEquals(3, runBlocking { db.taskDao().getTaskById(taskId)?.recurrenceInterval })
     }
+
+    @Test
+    fun addingMultipleTasksShowsAllImmediatelyWithoutTabSwitch() {
+        val first = "First task ${System.nanoTime()}"
+        val second = "Second task ${System.nanoTime()}"
+
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(typeText(first), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+        onView(ViewMatchers.withText(first)).check(matches(ViewMatchers.isDisplayed()))
+
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(typeText(second), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+        onView(ViewMatchers.withText(second)).check(matches(ViewMatchers.isDisplayed()))
+        onView(ViewMatchers.withText(first)).check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    @Test
+    fun selectingFutureDatePrefillsEditorAndShowsAddedTaskImmediately() {
+        val targetDate = java.time.LocalDate.now().plusDays(3)
+        val title = "Future day ${System.nanoTime()}"
+        val expectedDateLabel = formatEditorDate(targetDate)
+
+        tapDateStripDay(targetDate)
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.switchReminder))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.isChecked()))
+        onView(ViewMatchers.withId(R.id.btnDatePicker))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText(expectedDateLabel)))
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(scrollTo(), typeText(title), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        onView(ViewMatchers.withText(title)).check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    @Test
+    fun selectingEarlierDatePrefillsEditorAllowsSaveAndShowsTaskImmediately() {
+        val targetDate = java.time.LocalDate.now().minusDays(2)
+        val title = "Past day ${System.nanoTime()}"
+        val expectedDateLabel = formatEditorDate(targetDate)
+
+        tapDateStripDay(targetDate)
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.switchReminder))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.isChecked()))
+        onView(ViewMatchers.withId(R.id.btnDatePicker))
+            .perform(scrollTo())
+            .check(matches(ViewMatchers.withText(expectedDateLabel)))
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(scrollTo(), typeText(title), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        onView(ViewMatchers.withText(title)).check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    @Test
+    fun selectingEarlierDateAndClearingReminderShowsTaskInPending() {
+        val targetDate = java.time.LocalDate.now().minusDays(2)
+        val title = "Undated from past ${System.nanoTime()}"
+
+        tapDateStripDay(targetDate)
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.switchReminder))
+            .perform(scrollTo(), click())
+        onView(ViewMatchers.withId(R.id.editTextTitle))
+            .perform(scrollTo(), typeText(title), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        onView(ViewMatchers.withId(R.id.btnClearDayFilter))
+            .check(matches(ViewMatchers.withEffectiveVisibility(ViewMatchers.Visibility.GONE)))
+        onView(ViewMatchers.withText(title)).check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    private fun tapDateStripDay(date: java.time.LocalDate) {
+        val locale = java.util.Locale.getDefault()
+        val label = date.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", locale))
+        val targetPosition = java.time.temporal.ChronoUnit.DAYS.between(
+            java.time.LocalDate.now().minusDays(io.github.jwtiyar.simplertask.utils.TaskDateUtils.STRIP_DAYS_BEFORE),
+            date
+        ).toInt()
+        onView(ViewMatchers.withId(R.id.weekStripRecyclerView)).perform(
+            object : androidx.test.espresso.ViewAction {
+                override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+                override fun getDescription() = "Scroll date strip to position $targetPosition"
+                override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                    val rv = view as androidx.recyclerview.widget.RecyclerView
+                    val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    val itemWidth = (52 * view.resources.displayMetrics.density).toInt()
+                    val offset = ((rv.width - itemWidth) / 2).coerceAtLeast(0)
+                    lm.scrollToPositionWithOffset(targetPosition, offset)
+                    uiController.loopMainThreadUntilIdle()
+                }
+            }
+        )
+        onView(ViewMatchers.withContentDescription(containsString(label))).perform(click())
+    }
+
+    private fun formatEditorDate(date: java.time.LocalDate): String {
+        val utcMillis = date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        return java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.getDefault()).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date(utcMillis))
+    }
 }
