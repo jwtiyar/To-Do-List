@@ -17,6 +17,9 @@ data class DayBounds(val startInclusive: Long, val endExclusive: Long)
  */
 object TaskDateUtils {
 
+    const val STRIP_DAYS_BEFORE = 30L
+    const val STRIP_DAYS_AFTER = 30L
+
     fun dayBounds(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): DayBounds =
         DayBounds(
             startInclusive = date.atStartOfDay(zone).toInstant().toEpochMilli(),
@@ -66,6 +69,30 @@ object TaskDateUtils {
     fun weekDays(selected: LocalDate, locale: Locale = Locale.getDefault()): List<LocalDate> {
         val start = weekStart(selected, locale)
         return (0L..6L).map { start.plusDays(it) }
+    }
+
+    /** Consecutive local dates spanning [daysBefore] days before through [daysAfter] days after [center]. */
+    fun dateStripDays(
+        center: LocalDate,
+        daysBefore: Long = STRIP_DAYS_BEFORE,
+        daysAfter: Long = STRIP_DAYS_AFTER
+    ): List<LocalDate> {
+        require(daysBefore >= 0 && daysAfter >= 0) { "Day offsets must be non-negative" }
+        return (-daysBefore..daysAfter).map { center.plusDays(it) }
+    }
+
+    /** Half-open local bounds covering all dates returned by [dateStripDays]. */
+    fun dateStripBounds(
+        center: LocalDate,
+        daysBefore: Long = STRIP_DAYS_BEFORE,
+        daysAfter: Long = STRIP_DAYS_AFTER,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): DayBounds {
+        val days = dateStripDays(center, daysBefore, daysAfter)
+        return DayBounds(
+            startInclusive = days.first().atStartOfDay(zone).toInstant().toEpochMilli(),
+            endExclusive = days.last().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        )
     }
 
     /**

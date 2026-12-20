@@ -92,4 +92,39 @@ class TaskRepositoryTest {
         // Verify insertTask was completely bypassed and never called
         coVerify(exactly = 0) { taskDao.insertTask(any()) }
     }
+
+    @Test
+    fun getFirstTaskId_buildsMatchingFilterOrderLimitOneQuery() = runTest {
+        val pendingSqlSlot = io.mockk.slot<androidx.sqlite.db.SupportSQLiteQuery>()
+        coEvery { taskDao.getFirstSortedTaskId(capture(pendingSqlSlot)) } returns 42
+
+        val pendingId = repository.getFirstTaskId(TaskRepository.TaskScope.PENDING, TaskRepository.TaskOrder.DATE)
+        assertEquals(42, pendingId)
+        assertEquals(
+            "SELECT id FROM task WHERE isCompleted = 0 AND isArchived = 0 ORDER BY dueDateMillis IS NULL, dueDateMillis ASC, id DESC LIMIT 1",
+            pendingSqlSlot.captured.sql
+        )
+
+        val categorySqlSlot = io.mockk.slot<androidx.sqlite.db.SupportSQLiteQuery>()
+        coEvery { taskDao.getFirstSortedTaskId(capture(categorySqlSlot)) } returns 7
+
+        val categoryId = repository.getFirstTaskId(TaskRepository.TaskScope.CATEGORY, TaskRepository.TaskOrder.NAME, 7)
+        assertEquals(7, categoryId)
+        assertEquals(
+            "SELECT id FROM task WHERE categoryId = ? AND isArchived = 0 ORDER BY title COLLATE NOCASE ASC, id DESC LIMIT 1",
+            categorySqlSlot.captured.sql
+        )
+        assertEquals(1, categorySqlSlot.captured.argCount)
+    }
+
+    @Test
+    fun getFirstTaskIdForDay_mapsScopeToCompletedFlag() = runTest {
+        coEvery { taskDao.getFirstTaskIdForDay(10L, 20L, false) } returns 1
+        coEvery { taskDao.getFirstTaskIdForDay(10L, 20L, true) } returns 2
+        coEvery { taskDao.getFirstTaskIdForDay(10L, 20L, null) } returns 3
+
+        assertEquals(1, repository.getFirstTaskIdForDay(10L, 20L, TaskRepository.TaskScope.PENDING))
+        assertEquals(2, repository.getFirstTaskIdForDay(10L, 20L, TaskRepository.TaskScope.COMPLETED))
+        assertEquals(3, repository.getFirstTaskIdForDay(10L, 20L, TaskRepository.TaskScope.ALL))
+    }
 }

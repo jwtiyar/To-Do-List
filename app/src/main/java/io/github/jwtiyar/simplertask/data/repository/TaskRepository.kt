@@ -104,7 +104,7 @@ class TaskRepository @Inject constructor(
         subtaskDao.getAllSubtasksForBackup()
     }
 
-    fun sortedTaskQuery(scope: TaskScope, order: TaskOrder, categoryId: Int? = null): SimpleSQLiteQuery {
+    private fun filterWhereClause(scope: TaskScope, categoryId: Int?): Pair<String, Array<Any>> {
         val where = when (scope) {
             TaskScope.ALL -> "isArchived = 0"
             TaskScope.PENDING -> "isCompleted = 0 AND isArchived = 0"
@@ -114,16 +114,47 @@ class TaskRepository @Inject constructor(
             TaskScope.RECURRING -> "recurrenceType IS NOT NULL AND isArchived = 0"
             TaskScope.CATEGORY -> if (categoryId == null) "isArchived = 0" else "categoryId = ? AND isArchived = 0"
         }
-        val ordering = when (order) {
-            TaskOrder.DATE -> "dueDateMillis IS NULL, dueDateMillis ASC, id DESC"
-            TaskOrder.NAME -> "title COLLATE NOCASE ASC, id DESC"
-            TaskOrder.PRIORITY -> "CASE priority WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END, id DESC"
-        }
         val args = if (scope == TaskScope.CATEGORY && categoryId != null) arrayOf<Any>(categoryId) else emptyArray()
+        return where to args
+    }
+
+    private fun orderByClause(order: TaskOrder): String = when (order) {
+        TaskOrder.DATE -> "dueDateMillis IS NULL, dueDateMillis ASC, id DESC"
+        TaskOrder.NAME -> "title COLLATE NOCASE ASC, id DESC"
+        TaskOrder.PRIORITY -> "CASE priority WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 ELSE 2 END, id DESC"
+    }
+
+    fun sortedTaskQuery(scope: TaskScope, order: TaskOrder, categoryId: Int? = null): SimpleSQLiteQuery {
+        val (where, args) = filterWhereClause(scope, categoryId)
+        val ordering = orderByClause(order)
         val projection = """task.*,
             (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id) AS subtask_total,
             (SELECT COUNT(*) FROM subtask WHERE subtask.taskId = task.id AND subtask.isCompleted = 1) AS subtask_done"""
         return SimpleSQLiteQuery("SELECT $projection FROM task WHERE $where ORDER BY $ordering", args)
+    }
+
+    fun firstTaskIdQuery(scope: TaskScope, order: TaskOrder, categoryId: Int? = null): SimpleSQLiteQuery {
+        val (where, args) = filterWhereClause(scope, categoryId)
+        val ordering = orderByClause(order)
+        return SimpleSQLiteQuery("SELECT id FROM task WHERE $where ORDER BY $ordering LIMIT 1", args)
+    }
+
+    suspend fun getFirstTaskId(scope: TaskScope, order: TaskOrder, categoryId: Int? = null): Int? =
+        withContext(Dispatchers.IO) {
+            taskDao.getFirstSortedTaskId(firstTaskIdQuery(scope, order, categoryId))
+        }
+
+    suspend fun getFirstTaskIdForDay(
+        startInclusive: Long,
+        endExclusive: Long,
+        scope: TaskScope = TaskScope.ALL
+    ): Int? = withContext(Dispatchers.IO) {
+        val completed = when (scope) {
+            TaskScope.PENDING -> false
+            TaskScope.COMPLETED -> true
+            else -> null
+        }
+        taskDao.getFirstTaskIdForDay(startInclusive, endExclusive, completed)
     }
 
     // Paginated data flows for efficient UI rendering

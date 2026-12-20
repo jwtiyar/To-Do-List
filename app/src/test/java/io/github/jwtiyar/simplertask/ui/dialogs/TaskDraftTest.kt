@@ -346,4 +346,42 @@ class TaskDraftTest {
         assertNull(TaskDraft.resolveCategoryId(null, "", categories, noCategory))
         assertEquals(1, TaskDraft.resolveCategoryId(null, "Work", categories, noCategory))
     }
+
+    @Test
+    fun forNewTask_prefillsSelectedDateAndKeepsLateNightTodayOnToday() {
+        val utc = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 12, 20)
+        val midday = today.atTime(14, 30).atZone(utc)
+        val lateNight = today.atTime(23, 30).atZone(utc)
+
+        val blank = TaskDraft.forNewTask(null, midday)
+        assertFalse(blank.reminderEnabled)
+        assertNull(blank.reminderDateUtcMillis)
+        assertFalse(blank.expanded)
+
+        val todayMidday = TaskDraft.forNewTask(today, midday)
+        assertTrue(todayMidday.reminderEnabled)
+        assertTrue(todayMidday.expanded)
+        assertEquals(today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), todayMidday.reminderDateUtcMillis)
+        assertEquals(15, todayMidday.reminderHour)
+        assertEquals(0, todayMidday.reminderMinute)
+
+        val todayLate = TaskDraft.forNewTask(today, lateNight)
+        assertTrue(todayLate.reminderEnabled)
+        assertEquals(today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), todayLate.reminderDateUtcMillis)
+        assertEquals(23, todayLate.reminderHour)
+        assertEquals(59, todayLate.reminderMinute)
+
+        val future = today.plusDays(4)
+        val futureDraft = TaskDraft.forNewTask(future, midday)
+        assertEquals(future.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), futureDraft.reminderDateUtcMillis)
+        assertEquals(9, futureDraft.reminderHour)
+        assertEquals(0, futureDraft.reminderMinute)
+
+        val past = today.minusDays(2)
+        val pastDraft = TaskDraft.forNewTask(past, midday)
+        assertEquals(past.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), pastDraft.reminderDateUtcMillis)
+        assertEquals(9, pastDraft.reminderHour)
+        assertEquals(0, pastDraft.reminderMinute)
+    }
 }

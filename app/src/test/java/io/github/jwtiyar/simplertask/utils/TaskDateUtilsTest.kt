@@ -143,4 +143,35 @@ class TaskDateUtilsTest {
             .toInstant().toEpochMilli()
         assertEquals(25L * 60 * 60 * 1000, TaskDateUtils.millisUntilNextMidnight(fallStart, nyZone))
     }
+
+    @Test
+    fun dateStripDays_returnsSixtyOneConsecutiveDaysCenteredOnTarget() {
+        val center = LocalDate.of(2026, 12, 20)
+        val days = TaskDateUtils.dateStripDays(center)
+
+        assertEquals(61, days.size)
+        assertEquals(center.minusDays(30), days.first())
+        assertEquals(center, days[30])
+        assertEquals(center.plusDays(30), days.last())
+        days.zipWithNext().forEach { (current, next) ->
+            assertEquals(current.plusDays(1), next)
+        }
+    }
+
+    @Test
+    fun dateStripBounds_coversEntireStripIncludingDst() {
+        val nyZone = ZoneId.of("America/New_York")
+        val center = LocalDate.of(2026, 3, 8) // US DST spring-forward date
+        val days = TaskDateUtils.dateStripDays(center)
+        val bounds = TaskDateUtils.dateStripBounds(center, zone = nyZone)
+
+        assertEquals(
+            ZonedDateTime.of(days.first(), LocalTime.MIDNIGHT, nyZone).toInstant().toEpochMilli(),
+            bounds.startInclusive
+        )
+        assertEquals(
+            ZonedDateTime.of(days.last().plusDays(1), LocalTime.MIDNIGHT, nyZone).toInstant().toEpochMilli(),
+            bounds.endExclusive
+        )
+    }
 }

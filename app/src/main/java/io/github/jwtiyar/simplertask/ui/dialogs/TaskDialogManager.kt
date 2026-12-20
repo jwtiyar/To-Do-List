@@ -38,6 +38,8 @@ import io.github.jwtiyar.simplertask.data.local.entity.Task
 import io.github.jwtiyar.simplertask.databinding.ItemSubtaskEditorBinding
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -54,6 +56,8 @@ class TaskDialogManager @Inject constructor() {
 
     private lateinit var activity: FragmentActivity
     private var activeDraft: (() -> TaskDraft)? = null
+    private var activeBaseline: TaskDraft? = null
+    private var activeDefaultDate: LocalDate? = null
 
     /** Guards against rapid double taps opening two sheets at once. */
     private var sheetOpen = false
@@ -68,11 +72,19 @@ class TaskDialogManager @Inject constructor() {
 
     fun saveDraft(outState: Bundle) {
         activeDraft?.invoke()?.let { outState.putBundle(KEY_EDITOR_DRAFT, it.toBundle()) }
+        activeBaseline?.let { outState.putBundle(KEY_EDITOR_BASELINE, it.toBundle()) }
+        activeDefaultDate?.let { outState.putLong(KEY_EDITOR_DEFAULT_DAY, it.toEpochDay()) }
         // The activity is being recreated, so the old sheet is gone; allow draft restore to reopen it.
         sheetOpen = false
     }
 
     fun savedDraft(state: Bundle?): Bundle? = state?.getBundle(KEY_EDITOR_DRAFT)
+
+    fun savedBaseline(state: Bundle?): Bundle? = state?.getBundle(KEY_EDITOR_BASELINE)
+
+    fun savedDefaultDate(state: Bundle?): LocalDate? =
+        state?.takeIf { it.containsKey(KEY_EDITOR_DEFAULT_DAY) }
+            ?.let { LocalDate.ofEpochDay(it.getLong(KEY_EDITOR_DEFAULT_DAY)) }
 
     /** True while an editor sheet is on screen; callers skip a second open. */
     fun isEditorOpen(): Boolean = sheetOpen
@@ -80,6 +92,8 @@ class TaskDialogManager @Inject constructor() {
     fun showAddTaskDialog(
         categories: List<Category>,
         initial: Bundle? = null,
+        defaultDate: LocalDate? = null,
+        initialBaseline: Bundle? = null,
         onTaskAdded: suspend (Task, List<Subtask>) -> Boolean
     ) {
         showTaskEditor(
@@ -87,6 +101,8 @@ class TaskDialogManager @Inject constructor() {
             existingSubtasks = emptyList(),
             categories = categories,
             initial = initial,
+            defaultDate = defaultDate,
+            initialBaseline = initialBaseline,
             onSave = onTaskAdded
         )
     }
@@ -96,6 +112,7 @@ class TaskDialogManager @Inject constructor() {
         categories: List<Category>,
         subtasks: List<Subtask> = emptyList(),
         initial: Bundle? = null,
+        initialBaseline: Bundle? = null,
         onTaskUpdated: suspend (Task, List<Subtask>) -> Boolean
     ) {
         showTaskEditor(
@@ -103,6 +120,8 @@ class TaskDialogManager @Inject constructor() {
             existingSubtasks = subtasks,
             categories = categories,
             initial = initial,
+            defaultDate = null,
+            initialBaseline = initialBaseline,
             onSave = onTaskUpdated
         )
     }
@@ -112,6 +131,8 @@ class TaskDialogManager @Inject constructor() {
         existingSubtasks: List<Subtask>,
         categories: List<Category>,
         initial: Bundle?,
+        defaultDate: LocalDate?,
+        initialBaseline: Bundle?,
         onSave: suspend (Task, List<Subtask>) -> Boolean
     ) {
         if (sheetOpen) return
@@ -171,11 +192,16 @@ class TaskDialogManager @Inject constructor() {
             MaterialColors.getColor(view, com.google.android.material.R.attr.colorSecondaryContainer, 0)
         )
 
-        // One snapshot drives the whole editor: restored draft, existing task, or blank new task.
+        // One snapshot drives the whole editor: restored draft, existing task, or new task (optionally pre-dated).
+        val newTaskDefaultDraft = TaskDraft.forNewTask(defaultDate)
         val sourceDraft = initial?.let { TaskDraft.fromBundle(it) }
             ?: existingTask?.let { TaskDraft.fromTask(it, existingSubtasks) }
-            ?: TaskDraft()
-        val baselineDraft = (existingTask?.let { TaskDraft.fromTask(it, existingSubtasks) } ?: TaskDraft()).let { base ->
+            ?: newTaskDefaultDraft
+        val baselineDraft = (
+            initialBaseline?.let { TaskDraft.fromBundle(it) }
+                ?: existingTask?.let { TaskDraft.fromTask(it, existingSubtasks) }
+                ?: newTaskDefaultDraft
+            ).let { base ->
             base.copy(
                 categoryId = base.categoryId?.takeIf { id -> categories.any { it.id == id } },
                 recurrenceType = if (base.recurrenceType == RecurrenceType.CUSTOM) RecurrenceType.DAILY else base.recurrenceType
@@ -537,9 +563,16 @@ class TaskDialogManager @Inject constructor() {
             }
 
             val finalDueDateMillis = draft.resolvedDueDateMillis(baselineDraft, existingTask?.dueDateMillis)
+            val defaultDateUtcMillis = defaultDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+            val allowsSelectedDefaultDate = existingTask == null &&
+                defaultDate != null &&
+                draft.reminderDateUtcMillis == defaultDateUtcMillis &&
+                (defaultDate.isBefore(LocalDate.now()) ||
+                    (defaultDate.isEqual(LocalDate.now()) && draft.reminderHour == 23 && draft.reminderMinute == 59))
             if (finalDueDateMillis != null &&
                 finalDueDateMillis <= System.currentTimeMillis() &&
-                existingTask?.dueDateMillis != finalDueDateMillis
+                existingTask?.dueDateMillis != finalDueDateMillis &&
+                !allowsSelectedDefaultDate
             ) {
                 reminderErrorText.setText(R.string.reminder_time_past)
                 reminderErrorText.visibility = View.VISIBLE
@@ -579,8 +612,12 @@ class TaskDialogManager @Inject constructor() {
         }
 
         activeDraft = { captureDraft() }
+        activeBaseline = baselineDraft
+        activeDefaultDate = defaultDate
         dialog.setOnDismissListener {
             activeDraft = null
+            activeBaseline = null
+            activeDefaultDate = null
             sheetOpen = false
         }
         sheetOpen = true
@@ -654,5 +691,7 @@ class TaskDialogManager @Inject constructor() {
 
     companion object {
         private const val KEY_EDITOR_DRAFT = "task_editor_draft"
+        private const val KEY_EDITOR_BASELINE = "task_editor_baseline"
+        private const val KEY_EDITOR_DEFAULT_DAY = "task_editor_default_day"
     }
 }

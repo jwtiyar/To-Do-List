@@ -302,19 +302,34 @@ class MainUiDelegate @Inject constructor(
 
     fun restoreDraft(savedState: Bundle?) {
         val draft = dialogManager.savedDraft(savedState) ?: return
+        val baseline = dialogManager.savedBaseline(savedState)
+        val defaultDate = dialogManager.savedDefaultDate(savedState) ?: viewModel.selectedDay.value
         activity.lifecycleScope.launch {
             val categories = viewModel.getCategoriesForEditor()
             val id = draft.getInt("taskId")
             if (id == 0) {
-                dialogManager.showAddTaskDialog(categories, draft) { task, subtasks ->
+                dialogManager.showAddTaskDialog(
+                    categories = categories,
+                    initial = draft,
+                    defaultDate = defaultDate,
+                    initialBaseline = baseline
+                ) { task, subtasks ->
                     val saved = viewModel.createTaskWithSubtasks(task, subtasks)
-                    if (saved && task.dueDateMillis != null) requestReminderPermissions()
+                    if (saved) {
+                        if (isCompletedView()) {
+                            binding.viewPager.setCurrentItem(0, false)
+                        }
+                        viewModel.alignSelectedDayAfterCreate(task)
+                        if (task.dueDateMillis != null && task.dueDateMillis!! > System.currentTimeMillis()) {
+                            requestReminderPermissions()
+                        }
+                    }
                     saved
                 }
             } else {
                 val task = viewModel.getTaskForEditor(id) ?: return@launch
                 val subtasks = viewModel.getSubtasksForEditor(id)
-                dialogManager.showEditTaskDialog(task, categories, subtasks, draft) { updated, updatedSubtasks ->
+                dialogManager.showEditTaskDialog(task, categories, subtasks, draft, baseline) { updated, updatedSubtasks ->
                     val saved = viewModel.saveTaskWithSubtasks(updated, updatedSubtasks)
                     if (saved && updated.dueDateMillis != null) requestReminderPermissions()
                     saved
@@ -330,9 +345,18 @@ class MainUiDelegate @Inject constructor(
     private fun showAddTaskDialog() {
         activity.lifecycleScope.launch {
             val categories = viewModel.getCategoriesForEditor()
-            dialogManager.showAddTaskDialog(categories) { task, subtasks ->
+            val selectedDay = viewModel.selectedDay.value
+            dialogManager.showAddTaskDialog(categories, defaultDate = selectedDay) { task, subtasks ->
                 val saved = viewModel.createTaskWithSubtasks(task, subtasks)
-                if (saved && task.dueDateMillis != null) requestReminderPermissions()
+                if (saved) {
+                    if (isCompletedView()) {
+                        binding.viewPager.setCurrentItem(0, false)
+                    }
+                    viewModel.alignSelectedDayAfterCreate(task)
+                    if (task.dueDateMillis != null && task.dueDateMillis!! > System.currentTimeMillis()) {
+                        requestReminderPermissions()
+                    }
+                }
                 saved
             }
         }

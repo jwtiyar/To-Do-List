@@ -103,23 +103,33 @@ class TaskViewModel @Inject constructor(
 
     private val dayAnchorFlow = MutableStateFlow(DayAnchor())
 
-    /** Daily progress, overdue count and the week strip for the Today dashboard. */
+    /** Daily progress, overdue count and the scrollable date strip for the Today dashboard. */
     val dashboardState: StateFlow<DashboardState> = combine(dayAnchorFlow, _selectedDay) { anchor, selected ->
         anchor to selected
     }.flatMapLatest { (anchor, selected) ->
         val day = TaskDateUtils.dayBounds(anchor.date, anchor.zone)
-        val week = TaskDateUtils.weekBounds(anchor.date, Locale.getDefault(), anchor.zone)
+        val stripCenter = if (
+            selected != null &&
+            (selected.isBefore(anchor.date.minusDays(TaskDateUtils.STRIP_DAYS_BEFORE)) ||
+                selected.isAfter(anchor.date.plusDays(TaskDateUtils.STRIP_DAYS_AFTER)))
+        ) {
+            selected
+        } else {
+            anchor.date
+        }
+        val stripDays = TaskDateUtils.dateStripDays(stripCenter)
+        val stripBounds = TaskDateUtils.dateStripBounds(stripCenter, zone = anchor.zone)
         combine(
             repository.observeDayCounts(day.startInclusive, day.endExclusive),
             repository.observeOverdueCount(day.startInclusive),
-            repository.observeTasksBetween(week.startInclusive, week.endExclusive)
-        ) { counts, overdue, weekTasks ->
-            val summaries = DayProgress.summariesByDate(weekTasks, anchor.zone)
+            repository.observeTasksBetween(stripBounds.startInclusive, stripBounds.endExclusive)
+        ) { counts, overdue, stripTasks ->
+            val summaries = DayProgress.summariesByDate(stripTasks, anchor.zone)
             DashboardState(
                 today = anchor.date,
                 todaySummary = DaySummary(counts.total, counts.completed),
                 overdueCount = overdue,
-                weekDays = DayProgress.weekState(TaskDateUtils.weekDays(anchor.date), summaries, anchor.date, selected),
+                weekDays = DayProgress.weekState(stripDays, summaries, anchor.date, selected),
                 selectedDay = selected
             )
         }
@@ -132,6 +142,15 @@ class TaskViewModel @Inject constructor(
     /** Selects a local day for browsing, or null to return to the regular task list. */
     fun selectDay(date: LocalDate?) {
         _selectedDay.value = date
+    }
+
+    /** Aligns the active day filter after creating a task so the new task is visible immediately. */
+    fun alignSelectedDayAfterCreate(task: Task, zone: ZoneId = dayAnchorFlow.value.zone) {
+        val currentDay = _selectedDay.value ?: return
+        val taskDay = task.dueDateMillis?.let { DayProgress.dateOf(it, zone) }
+        if (taskDay != currentDay) {
+            _selectedDay.value = taskDay
+        }
     }
 
     /** Re-anchors the dashboard when the local date or timezone changes. */
@@ -154,6 +173,24 @@ class TaskViewModel @Inject constructor(
                 val bounds = TaskDateUtils.dayBounds(day, zone)
                 repository.pageTasksForDay(bounds.startInclusive, bounds.endExclusive, scope)
             }
+    }
+
+    suspend fun isTaskFirstInList(
+        taskId: Int,
+        filter: TaskFilter,
+        sortBy: SortBy,
+        browsingDay: LocalDate?
+    ): Boolean {
+        if (taskId <= 0) return false
+        val scope = TaskRepository.TaskScope.valueOf(filter.name)
+        val firstId = if (browsingDay != null) {
+            val bounds = TaskDateUtils.dayBounds(browsingDay, dayAnchorFlow.value.zone)
+            repository.getFirstTaskIdForDay(bounds.startInclusive, bounds.endExclusive, scope)
+        } else {
+            val order = TaskRepository.TaskOrder.valueOf(sortBy.name)
+            repository.getFirstTaskId(scope, order, _selectedCategoryId.value)
+        }
+        return firstId == taskId
     }
 
     /** Per-day task counts for all 42 cells in the calendar month grid, including adjacent-month padding days. */
@@ -231,6 +268,12 @@ class TaskViewModel @Inject constructor(
         viewModelScope.launch { _events.emit(UiEvent.ShowSnackbar(message, actionLabel, action)) }
     }
 
+    private fun postTaskCreated(taskId: Int) {
+        if (taskId > 0) {
+            viewModelScope.launch { _events.emit(UiEvent.TaskCreated(taskId)) }
+        }
+    }
+
     /**
      * Load tasks based on current filter
      */
@@ -255,6 +298,7 @@ class TaskViewModel @Inject constructor(
             val task = Task(title = title, description = description, priority = priority, dueDateMillis = dueDateMillis, categoryId = categoryId)
             val insertedTask = taskLifecycle.create(task)
 
+            postTaskCreated(insertedTask.id)
             onTaskInserted?.invoke(insertedTask)
             postToast(application.getString(R.string.task_added_toast))
         }
@@ -300,13 +344,15 @@ class TaskViewModel @Inject constructor(
             )
             val insertedTask = taskLifecycle.create(task)
 
+            postTaskCreated(insertedTask.id)
             onTaskInserted?.invoke(insertedTask)
             postToast(application.getString(R.string.recurring_task_added_toast))
         }
     }
 
     suspend fun createTask(task: Task): Boolean = try {
-        taskLifecycle.create(task)
+        val inserted = taskLifecycle.create(task)
+        postTaskCreated(inserted.id)
         val msgRes = if (task.isRecurring()) R.string.recurring_task_added_toast else R.string.task_added_toast
         postToast(application.getString(msgRes))
         true
@@ -325,7 +371,8 @@ class TaskViewModel @Inject constructor(
 
     /** Creates a task together with its checklist and reports success. */
     suspend fun createTaskWithSubtasks(task: Task, subtasks: List<Subtask>): Boolean = try {
-        taskLifecycle.createWithSubtasks(task, subtasks)
+        val inserted = taskLifecycle.createWithSubtasks(task, subtasks)
+        postTaskCreated(inserted.id)
         val msgRes = if (task.isRecurring()) R.string.recurring_task_added_toast else R.string.task_added_toast
         postToast(application.getString(msgRes))
         true

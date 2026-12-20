@@ -129,7 +129,7 @@ class SettingsActivity : AppCompatActivity() {
                             }
                             sb.show()
                         }
-                        is UiEvent.RefreshList -> {}
+                        is UiEvent.RefreshList, is UiEvent.TaskCreated -> {}
                     }
                 }
             }

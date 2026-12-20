@@ -157,4 +157,37 @@ class TaskLifecycleTest {
             unmockkStatic("androidx.room.RoomDatabaseKt")
         }
     }
+
+    @Test
+    fun createWithSubtasksInsertsThroughDaoInsideTransactionAndRunsSideEffectsAfterCommit() = runTest {
+        val db = mockk<TaskDatabase>()
+        val taskDao = mockk<TaskDao>()
+        val subtaskDao = mockk<io.github.jwtiyar.simplertask.data.local.dao.SubtaskDao>()
+        val txLifecycle = TaskLifecycle(repository, reminders, context, db)
+        val task = Task(title = "Groceries", description = "", dueDateMillis = System.currentTimeMillis() + 60_000)
+        val subtask = io.github.jwtiyar.simplertask.data.local.entity.Subtask(taskId = 0, title = "Milk", sortOrder = 0)
+        every { db.taskDao() } returns taskDao
+        every { db.subtaskDao() } returns subtaskDao
+        coEvery { taskDao.insertTask(task) } returns 12L
+        coEvery { subtaskDao.insertSubtasks(any()) } just Runs
+        mockkStatic("androidx.room.RoomDatabaseKt")
+        try {
+            coEvery { db.withTransaction(any<suspend () -> Task>()) } coAnswers {
+                secondArg<suspend () -> Task>().invoke()
+            }
+
+            val inserted = txLifecycle.createWithSubtasks(task, listOf(subtask))
+
+            assertEquals(12, inserted.id)
+            coVerify(exactly = 1) { taskDao.insertTask(task) }
+            coVerify(exactly = 0) { repository.insertTask(any()) }
+            coVerify(exactly = 1) { subtaskDao.insertSubtasks(listOf(subtask.copy(taskId = 12, sortOrder = 0))) }
+            verifyOrder {
+                reminders.scheduleNotification(inserted)
+                TaskWidgetProvider.updateAllWidgets(context)
+            }
+        } finally {
+            unmockkStatic("androidx.room.RoomDatabaseKt")
+        }
+    }
 }

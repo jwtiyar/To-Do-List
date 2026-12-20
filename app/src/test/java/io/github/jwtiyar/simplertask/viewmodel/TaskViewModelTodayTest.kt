@@ -184,7 +184,30 @@ class TaskViewModelTodayTest {
 
         assertTrue(saved)
         coVerify { taskLifecycle.createWithSubtasks(task, subtasks) }
+        assertTrue(events.any { it == UiEvent.TaskCreated(3) })
         assertTrue(events.any { it is UiEvent.ShowToast })
+        job.cancel()
+    }
+
+    @Test
+    fun createTask_emitsTaskCreatedOnSuccessAndNotOnFailure() = runTest {
+        val task = Task(title = "Created", description = "")
+        val events = mutableListOf<UiEvent>()
+        val job = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).launch {
+            viewModel.events.collect { events.add(it) }
+        }
+
+        coEvery { taskLifecycle.create(task) } returns task.copy(id = 9)
+        assertTrue(viewModel.createTask(task))
+        advanceUntilIdle()
+        assertTrue(events.any { it == UiEvent.TaskCreated(9) })
+
+        events.clear()
+        coEvery { taskLifecycle.create(task) } throws IllegalStateException("boom")
+        assertEquals(false, viewModel.createTask(task))
+        advanceUntilIdle()
+        assertTrue(events.none { it is UiEvent.TaskCreated })
+        assertTrue(events.any { it is UiEvent.ShowSnackbar })
         job.cancel()
     }
 
@@ -205,14 +228,13 @@ class TaskViewModelTodayTest {
         val ny = ZoneId.of("America/New_York")
         val sat = LocalDate.of(2026, 12, 19)
         val sun = LocalDate.of(2026, 12, 20)
-        val locale = Locale.getDefault()
 
         val satDay = TaskDateUtils.dayBounds(sat, utc)
         val sunUtcDay = TaskDateUtils.dayBounds(sun, utc)
         val sunNyDay = TaskDateUtils.dayBounds(sun, ny)
-        val satWeek = TaskDateUtils.weekBounds(sat, locale, utc)
-        val sunUtcWeek = TaskDateUtils.weekBounds(sun, locale, utc)
-        val sunNyWeek = TaskDateUtils.weekBounds(sun, locale, ny)
+        val satStrip = TaskDateUtils.dateStripBounds(sat, zone = utc)
+        val sunUtcStrip = TaskDateUtils.dateStripBounds(sun, zone = utc)
+        val sunNyStrip = TaskDateUtils.dateStripBounds(sun, zone = ny)
 
         every { repository.observeDayCounts(any(), any()) } returns flowOf(io.github.jwtiyar.simplertask.data.local.dao.DayCounts(0, 0))
         every { repository.observeOverdueCount(any()) } returns flowOf(0)
@@ -225,23 +247,25 @@ class TaskViewModelTodayTest {
         viewModel.refreshToday(sat, utc)
         advanceUntilIdle()
         assertEquals(sat, viewModel.dashboardState.value.today)
+        assertEquals(61, viewModel.dashboardState.value.weekDays.size)
         verify { repository.observeDayCounts(satDay.startInclusive, satDay.endExclusive) }
         verify { repository.observeOverdueCount(satDay.startInclusive) }
-        verify { repository.observeTasksBetween(satWeek.startInclusive, satWeek.endExclusive) }
+        verify { repository.observeTasksBetween(satStrip.startInclusive, satStrip.endExclusive) }
 
         viewModel.refreshToday(sun, utc)
         advanceUntilIdle()
         assertEquals(sun, viewModel.dashboardState.value.today)
+        assertEquals(61, viewModel.dashboardState.value.weekDays.size)
         assertTrue(viewModel.dashboardState.value.weekDays.any { it.date == sun && it.isToday })
         verify { repository.observeDayCounts(sunUtcDay.startInclusive, sunUtcDay.endExclusive) }
         verify { repository.observeOverdueCount(sunUtcDay.startInclusive) }
-        verify { repository.observeTasksBetween(sunUtcWeek.startInclusive, sunUtcWeek.endExclusive) }
+        verify { repository.observeTasksBetween(sunUtcStrip.startInclusive, sunUtcStrip.endExclusive) }
 
         viewModel.refreshToday(sun, ny)
         advanceUntilIdle()
         verify { repository.observeDayCounts(sunNyDay.startInclusive, sunNyDay.endExclusive) }
         verify { repository.observeOverdueCount(sunNyDay.startInclusive) }
-        verify { repository.observeTasksBetween(sunNyWeek.startInclusive, sunNyWeek.endExclusive) }
+        verify { repository.observeTasksBetween(sunNyStrip.startInclusive, sunNyStrip.endExclusive) }
 
         job.cancel()
     }
@@ -305,5 +329,73 @@ class TaskViewModelTodayTest {
 
         dayJob.cancel()
         calJob.cancel()
+    }
+
+    @Test
+    fun dashboardState_recentersStripWhenSelectedDayIsOutsideThirtyDayWindow() = runTest {
+        val utc = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 12, 20)
+        val farFuture = today.plusDays(45)
+        val farBounds = TaskDateUtils.dateStripBounds(farFuture, zone = utc)
+
+        every { repository.observeDayCounts(any(), any()) } returns flowOf(io.github.jwtiyar.simplertask.data.local.dao.DayCounts(0, 0))
+        every { repository.observeOverdueCount(any()) } returns flowOf(0)
+        every { repository.observeTasksBetween(any(), any()) } returns flowOf(emptyList())
+
+        val job = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).launch {
+            viewModel.dashboardState.collect {}
+        }
+
+        viewModel.refreshToday(today, utc)
+        viewModel.selectDay(farFuture)
+        advanceUntilIdle()
+
+        val days = viewModel.dashboardState.value.weekDays
+        assertEquals(61, days.size)
+        assertEquals(farFuture, days[30].date)
+        assertTrue(days[30].isSelected)
+        verify { repository.observeTasksBetween(farBounds.startInclusive, farBounds.endExclusive) }
+
+        job.cancel()
+    }
+
+    @Test
+    fun alignSelectedDayAfterCreate_matchesSwitchesOrClears() = runTest {
+        val utc = ZoneId.of("UTC")
+        val day1 = LocalDate.of(2026, 12, 18)
+        val day2 = LocalDate.of(2026, 12, 25)
+        val day1Millis = day1.atTime(9, 0).atZone(utc).toInstant().toEpochMilli()
+        val day2Millis = day2.atTime(10, 0).atZone(utc).toInstant().toEpochMilli()
+
+        viewModel.selectDay(day1)
+        viewModel.alignSelectedDayAfterCreate(Task(title = "Same day", description = "", dueDateMillis = day1Millis), utc)
+        assertEquals(day1, viewModel.selectedDay.value)
+
+        viewModel.alignSelectedDayAfterCreate(Task(title = "Moved day", description = "", dueDateMillis = day2Millis), utc)
+        assertEquals(day2, viewModel.selectedDay.value)
+
+        viewModel.alignSelectedDayAfterCreate(Task(title = "No date", description = "", dueDateMillis = null), utc)
+        assertNull(viewModel.selectedDay.value)
+    }
+
+    @Test
+    fun isTaskFirstInList_returnsTrueOnlyWhenTaskSortsFirstForActiveFilterOrDay() = runTest {
+        val utc = ZoneId.of("UTC")
+        val day = LocalDate.of(2026, 12, 20)
+        val bounds = TaskDateUtils.dayBounds(day, utc)
+        viewModel.refreshToday(day, utc)
+
+        assertEquals(false, viewModel.isTaskFirstInList(0, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, null))
+
+        coEvery { repository.getFirstTaskId(TaskRepository.TaskScope.PENDING, TaskRepository.TaskOrder.DATE, null) } returns 15
+        assertTrue(viewModel.isTaskFirstInList(15, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, null))
+        assertEquals(false, viewModel.isTaskFirstInList(16, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, null))
+
+        coEvery { repository.getFirstTaskId(TaskRepository.TaskScope.SAVED, TaskRepository.TaskOrder.DATE, null) } returns null
+        assertEquals(false, viewModel.isTaskFirstInList(15, TaskViewModel.TaskFilter.SAVED, TaskViewModel.SortBy.DATE, null))
+
+        coEvery { repository.getFirstTaskIdForDay(bounds.startInclusive, bounds.endExclusive, TaskRepository.TaskScope.PENDING) } returns 21
+        assertTrue(viewModel.isTaskFirstInList(21, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, day))
+        assertEquals(false, viewModel.isTaskFirstInList(22, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, day))
     }
 }

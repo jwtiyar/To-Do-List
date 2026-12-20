@@ -135,4 +135,33 @@ class DayProgressTest {
         assertEquals(0, empty.pending)
         assertEquals(100, (DaySummary(total = 3, completed = 3).progress * 100).toInt())
     }
+
+    @Test
+    fun weekState_setsShowMonthOnFirstItemAndFirstOfMonthAndUpdatesOnWindowShift() {
+        val today = LocalDate.of(2026, 12, 20)
+        val initialDays = TaskDateUtils.dateStripDays(today)
+        val initialState = DayProgress.weekState(initialDays, emptyMap(), today, null)
+
+        val nov20 = initialState.first()
+        val nov21Before = initialState.first { it.date == LocalDate.of(2026, 11, 21) }
+        val dec01 = initialState.first { it.date == LocalDate.of(2026, 12, 1) }
+        val jan01 = initialState.first { it.date == LocalDate.of(2027, 1, 1) }
+        assertEquals(LocalDate.of(2026, 11, 20), nov20.date)
+        assertTrue(nov20.showMonth)
+        assertFalse(nov21Before.showMonth)
+        assertTrue(dec01.showMonth)
+        assertTrue(jan01.showMonth)
+
+        val shiftedDays = TaskDateUtils.dateStripDays(today.plusDays(1))
+        val shiftedState = DayProgress.weekState(shiftedDays, emptyMap(), today, null)
+        val nov21After = shiftedState.first()
+        assertEquals(LocalDate.of(2026, 11, 21), nov21After.date)
+        assertTrue(nov21After.showMonth)
+        assertTrue(nov21Before != nov21After)
+
+        val revertedState = DayProgress.weekState(initialDays, emptyMap(), today, null)
+        val nov21Reverted = revertedState.first { it.date == LocalDate.of(2026, 11, 21) }
+        assertFalse(nov21Reverted.showMonth)
+        assertTrue(nov21After != nov21Reverted)
+    }
 }
