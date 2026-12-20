@@ -34,6 +34,8 @@ import io.github.jwtiyar.simplertask.ui.adapters.TaskSwipeCallback
 import io.github.jwtiyar.simplertask.ui.dialogs.TaskDialogManager
 import io.github.jwtiyar.simplertask.utils.setupVertical
 import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,6 +64,7 @@ class TaskListFragment : Fragment() {
     private var latestRefreshState: LoadState = LoadState.Loading
     private var adapterDataObserver: RecyclerView.AdapterDataObserver? = null
     private var pendingScrollToCreatedTaskId: Int? = null
+    private var pendingScrollJob: Job? = null
     private var scrollListener: RecyclerView.OnScrollListener? = null
 
     @Inject
@@ -189,7 +192,7 @@ class TaskListFragment : Fragment() {
         val listener = object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                    pendingScrollToCreatedTaskId = null
+                    cancelPendingCreatedScroll()
                 }
             }
         }
@@ -208,6 +211,15 @@ class TaskListFragment : Fragment() {
             else -> filterType
         }
     }
+
+    private fun browsingDayFor(
+        globalFilter: TaskViewModel.TaskFilter,
+        selectedDay: LocalDate?
+    ): LocalDate? = if (
+        globalFilter == TaskViewModel.TaskFilter.PENDING ||
+        globalFilter == TaskViewModel.TaskFilter.COMPLETED ||
+        globalFilter == TaskViewModel.TaskFilter.ALL
+    ) selectedDay else null
 
     private fun dateBucketFor(dueDateMillis: Long?, today: LocalDate, nowMillis: Long): DateBucket {
         if (dueDateMillis == null) return DateBucket.ANYTIME
@@ -349,11 +361,7 @@ class TaskListFragment : Fragment() {
                         .distinctUntilChanged()
                         .collectLatest { (globalFilter, sortBy, selectedDay) ->
                             val effectiveFilter = effectiveFilterFor(globalFilter)
-                            val browsingDay = if (
-                                globalFilter == TaskViewModel.TaskFilter.PENDING ||
-                                globalFilter == TaskViewModel.TaskFilter.COMPLETED ||
-                                globalFilter == TaskViewModel.TaskFilter.ALL
-                            ) selectedDay else null
+                            val browsingDay = browsingDayFor(globalFilter, selectedDay)
 
                             itemTouchHelper?.attachToRecyclerView(null)
                             itemTouchHelper?.attachToRecyclerView(binding.recyclerView)
@@ -399,7 +407,7 @@ class TaskListFragment : Fragment() {
                         .map { it.currentFilter to it.sortBy }
                         .distinctUntilChanged()
                         .drop(1)
-                        .collect { pendingScrollToCreatedTaskId = null }
+                        .collect { cancelPendingCreatedScroll() }
                 }
 
                 launch {
@@ -418,14 +426,11 @@ class TaskListFragment : Fragment() {
                         when (event) {
                             is UiEvent.RefreshList -> taskAdapter.refresh()
                             is UiEvent.TaskCreated -> {
-                                val effectiveFilter = effectiveFilterFor(taskViewModel.uiState.value.currentFilter)
-                                if (effectiveFilter != TaskViewModel.TaskFilter.COMPLETED &&
-                                    effectiveFilter != TaskViewModel.TaskFilter.ARCHIVED
-                                ) {
-                                    pendingScrollToCreatedTaskId = event.taskId
-                                    if (!maybeScrollToCreatedTask()) {
-                                        _binding?.recyclerView?.scrollToPosition(0)
-                                    }
+                                cancelPendingCreatedScroll()
+                                // Dispatch on Main (non-immediate) so MainUiDelegate's synchronous post-save tab switch
+                                // and alignSelectedDayAfterCreate finish before reading the settled filter/day state.
+                                pendingScrollJob = launch(Dispatchers.Main) {
+                                    handleTaskCreated(event.taskId)
                                 }
                             }
                             else -> Unit
@@ -491,6 +496,37 @@ class TaskListFragment : Fragment() {
         }
     }
 
+    private suspend fun handleTaskCreated(taskId: Int) {
+        val state = taskViewModel.uiState.value
+        val effectiveFilter = effectiveFilterFor(state.currentFilter)
+        if (effectiveFilter == TaskViewModel.TaskFilter.COMPLETED ||
+            effectiveFilter == TaskViewModel.TaskFilter.ARCHIVED
+        ) {
+            return
+        }
+        val selectedDay = taskViewModel.selectedDay.value
+        val browsingDay = browsingDayFor(state.currentFilter, selectedDay)
+        val isFirst = taskViewModel.isTaskFirstInList(taskId, effectiveFilter, state.sortBy, browsingDay)
+        if (!isFirst) return
+        val latestState = taskViewModel.uiState.value
+        if (latestState.currentFilter != state.currentFilter ||
+            latestState.sortBy != state.sortBy ||
+            taskViewModel.selectedDay.value != selectedDay
+        ) {
+            return
+        }
+        pendingScrollToCreatedTaskId = taskId
+        if (!maybeScrollToCreatedTask()) {
+            _binding?.recyclerView?.scrollToPosition(0)
+        }
+    }
+
+    private fun cancelPendingCreatedScroll() {
+        pendingScrollJob?.cancel()
+        pendingScrollJob = null
+        pendingScrollToCreatedTaskId = null
+    }
+
     private fun maybeScrollToCreatedTask(): Boolean {
         val targetId = pendingScrollToCreatedTaskId ?: return false
         val recyclerView = _binding?.recyclerView ?: return false
@@ -519,7 +555,7 @@ class TaskListFragment : Fragment() {
     override fun onDestroyView() {
         scrollListener?.let { _binding?.recyclerView?.removeOnScrollListener(it) }
         scrollListener = null
-        pendingScrollToCreatedTaskId = null
+        cancelPendingCreatedScroll()
         adapterDataObserver?.let(taskAdapter::unregisterAdapterDataObserver)
         adapterDataObserver = null
         latestRefreshState = LoadState.Loading

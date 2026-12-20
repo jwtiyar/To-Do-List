@@ -699,6 +699,143 @@ class MainActivityTest {
         )
     }
 
+    @Test
+    fun addingNonTopTaskWhileScrolledDownPreservesScrollPosition() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val suffix = System.nanoTime()
+        val overdueBase = System.currentTimeMillis() - 3_600_000L
+        runBlocking {
+            repeat(15) { index ->
+                db.taskDao().insertTask(
+                    Task(
+                        title = "Overdue seed $suffix #$index",
+                        description = "",
+                        dueDateMillis = overdueBase + index * 1_000L
+                    )
+                )
+            }
+        }
+        activityRule.scenario.recreate()
+
+        var firstVisibleBefore = -1
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(object : androidx.test.espresso.ViewAction {
+                override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+                override fun getDescription() = "Wait for overdue tasks and scroll to position 6"
+                override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                    val rv = view as androidx.recyclerview.widget.RecyclerView
+                    val deadline = System.currentTimeMillis() + 5_000L
+                    while ((rv.adapter?.itemCount ?: 0) < 16 && System.currentTimeMillis() < deadline) {
+                        uiController.loopMainThreadForAtLeast(100)
+                    }
+                    val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    lm.scrollToPositionWithOffset(6, 0)
+                    uiController.loopMainThreadUntilIdle()
+                    firstVisibleBefore = lm.findFirstVisibleItemPosition()
+                }
+            })
+        org.junit.Assert.assertTrue("Expected firstVisible >= 6 before insert, was $firstVisibleBefore", firstVisibleBefore >= 6)
+
+        val title = "Bottom undated $suffix"
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(typeText(title), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(waitForTaskInAdapter(title))
+
+        var firstVisibleAfter = -1
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(object : androidx.test.espresso.ViewAction {
+                override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+                override fun getDescription() = "Capture scroll position after non-top task creation"
+                override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                    uiController.loopMainThreadForAtLeast(250)
+                    val rv = view as androidx.recyclerview.widget.RecyclerView
+                    val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    firstVisibleAfter = lm.findFirstVisibleItemPosition()
+                }
+            })
+        org.junit.Assert.assertTrue(
+            "Expected list to preserve scroll position for non-top task creation, firstVisibleAfter=$firstVisibleAfter",
+            firstVisibleAfter >= 6
+        )
+    }
+
+    @Test
+    fun addingExcludedTaskInFilteredViewPreservesScrollPosition() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val suffix = System.nanoTime()
+        runBlocking {
+            repeat(15) { index ->
+                db.taskDao().insertTask(
+                    Task(
+                        title = "Starred seed $suffix #$index",
+                        description = "",
+                        isSaved = true
+                    )
+                )
+            }
+        }
+        activityRule.scenario.recreate()
+        activityRule.scenario.onActivity { activity ->
+            androidx.lifecycle.ViewModelProvider(activity)[io.github.jwtiyar.simplertask.viewmodel.TaskViewModel::class.java]
+                .loadTasks(io.github.jwtiyar.simplertask.viewmodel.TaskViewModel.TaskFilter.SAVED)
+        }
+
+        var firstVisibleBefore = -1
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(object : androidx.test.espresso.ViewAction {
+                override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+                override fun getDescription() = "Wait for starred tasks and scroll to position 6"
+                override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                    val rv = view as androidx.recyclerview.widget.RecyclerView
+                    val deadline = System.currentTimeMillis() + 5_000L
+                    while ((rv.adapter?.itemCount ?: 0) < 15 && System.currentTimeMillis() < deadline) {
+                        uiController.loopMainThreadForAtLeast(100)
+                    }
+                    val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    lm.scrollToPositionWithOffset(6, 0)
+                    uiController.loopMainThreadUntilIdle()
+                    firstVisibleBefore = lm.findFirstVisibleItemPosition()
+                }
+            })
+        org.junit.Assert.assertTrue("Expected firstVisible >= 6 before insert, was $firstVisibleBefore", firstVisibleBefore >= 6)
+
+        val title = "Unstarred $suffix"
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(typeText(title), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        var inserted = false
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            inserted = runBlocking { db.taskDao().getAllTasksForBackup().any { it.title == title } }
+            if (inserted) break
+            Thread.sleep(100)
+        }
+        org.junit.Assert.assertTrue("Expected task '$title' to be persisted", inserted)
+
+        var firstVisibleAfter = -1
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(object : androidx.test.espresso.ViewAction {
+                override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+                override fun getDescription() = "Capture scroll position after filtered-out task creation"
+                override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                    uiController.loopMainThreadForAtLeast(300)
+                    val rv = view as androidx.recyclerview.widget.RecyclerView
+                    val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    firstVisibleAfter = lm.findFirstVisibleItemPosition()
+                }
+            })
+        org.junit.Assert.assertTrue(
+            "Expected list to preserve scroll position for excluded task creation, firstVisibleAfter=$firstVisibleAfter",
+            firstVisibleAfter >= 6
+        )
+    }
+
     private fun waitForTaskInAdapter(title: String): androidx.test.espresso.ViewAction =
         object : androidx.test.espresso.ViewAction {
             override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)

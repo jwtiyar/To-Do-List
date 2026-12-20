@@ -142,6 +142,9 @@ interface TaskDao {
     @RawQuery(observedEntities = [Task::class, Subtask::class])
     fun pagingSortedTaskRows(query: androidx.sqlite.db.SupportSQLiteQuery): PagingSource<Int, TaskListRow>
 
+    @RawQuery
+    suspend fun getFirstSortedTaskId(query: androidx.sqlite.db.SupportSQLiteQuery): Int?
+
     @RawQuery(observedEntities = [Task::class])
     fun pagingSortedTasks(query: androidx.sqlite.db.SupportSQLiteQuery): PagingSource<Int, Task>
 
@@ -184,6 +187,14 @@ interface TaskDao {
         AND (:completed IS NULL OR isCompleted = :completed)
         ORDER BY isCompleted ASC, dueDateMillis ASC, id DESC""")
     fun pagingTasksForDay(start: Long, end: Long, completed: Boolean? = null): PagingSource<Int, TaskListRow>
+
+    @Query("""SELECT id FROM task
+        WHERE isArchived = 0 AND dueDateMillis IS NOT NULL
+        AND dueDateMillis >= :start AND dueDateMillis < :end
+        AND (:completed IS NULL OR isCompleted = :completed)
+        ORDER BY isCompleted ASC, dueDateMillis ASC, id DESC
+        LIMIT 1""")
+    suspend fun getFirstTaskIdForDay(start: Long, end: Long, completed: Boolean? = null): Int?
 
 
     @Query("SELECT * FROM task WHERE isCompleted = 0 AND isArchived = 0 ORDER BY id DESC")

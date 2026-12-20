@@ -175,6 +175,24 @@ class TaskViewModel @Inject constructor(
             }
     }
 
+    suspend fun isTaskFirstInList(
+        taskId: Int,
+        filter: TaskFilter,
+        sortBy: SortBy,
+        browsingDay: LocalDate?
+    ): Boolean {
+        if (taskId <= 0) return false
+        val scope = TaskRepository.TaskScope.valueOf(filter.name)
+        val firstId = if (browsingDay != null) {
+            val bounds = TaskDateUtils.dayBounds(browsingDay, dayAnchorFlow.value.zone)
+            repository.getFirstTaskIdForDay(bounds.startInclusive, bounds.endExclusive, scope)
+        } else {
+            val order = TaskRepository.TaskOrder.valueOf(sortBy.name)
+            repository.getFirstTaskId(scope, order, _selectedCategoryId.value)
+        }
+        return firstId == taskId
+    }
+
     /** Per-day task counts for all 42 cells in the calendar month grid, including adjacent-month padding days. */
     fun observeMonthSummaries(
         month: YearMonth,

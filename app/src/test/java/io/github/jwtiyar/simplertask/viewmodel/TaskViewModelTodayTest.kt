@@ -377,4 +377,25 @@ class TaskViewModelTodayTest {
         viewModel.alignSelectedDayAfterCreate(Task(title = "No date", description = "", dueDateMillis = null), utc)
         assertNull(viewModel.selectedDay.value)
     }
+
+    @Test
+    fun isTaskFirstInList_returnsTrueOnlyWhenTaskSortsFirstForActiveFilterOrDay() = runTest {
+        val utc = ZoneId.of("UTC")
+        val day = LocalDate.of(2026, 12, 20)
+        val bounds = TaskDateUtils.dayBounds(day, utc)
+        viewModel.refreshToday(day, utc)
+
+        assertEquals(false, viewModel.isTaskFirstInList(0, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, null))
+
+        coEvery { repository.getFirstTaskId(TaskRepository.TaskScope.PENDING, TaskRepository.TaskOrder.DATE, null) } returns 15
+        assertTrue(viewModel.isTaskFirstInList(15, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, null))
+        assertEquals(false, viewModel.isTaskFirstInList(16, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, null))
+
+        coEvery { repository.getFirstTaskId(TaskRepository.TaskScope.SAVED, TaskRepository.TaskOrder.DATE, null) } returns null
+        assertEquals(false, viewModel.isTaskFirstInList(15, TaskViewModel.TaskFilter.SAVED, TaskViewModel.SortBy.DATE, null))
+
+        coEvery { repository.getFirstTaskIdForDay(bounds.startInclusive, bounds.endExclusive, TaskRepository.TaskScope.PENDING) } returns 21
+        assertTrue(viewModel.isTaskFirstInList(21, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, day))
+        assertEquals(false, viewModel.isTaskFirstInList(22, TaskViewModel.TaskFilter.PENDING, TaskViewModel.SortBy.DATE, day))
+    }
 }
