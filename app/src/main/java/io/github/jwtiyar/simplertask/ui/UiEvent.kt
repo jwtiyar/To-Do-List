@@ -9,4 +9,5 @@ sealed interface UiEvent {
         val action: (() -> Unit)? = null
     ): UiEvent
     object RefreshList : UiEvent
+    data class TaskCreated(val taskId: Int) : UiEvent
 }

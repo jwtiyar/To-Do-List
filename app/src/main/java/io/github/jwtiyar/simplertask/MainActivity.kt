@@ -171,7 +171,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 sb.show()
                             }
-                            is UiEvent.RefreshList -> Unit
+                            is UiEvent.RefreshList, is UiEvent.TaskCreated -> Unit
                         }
                     }
                 }

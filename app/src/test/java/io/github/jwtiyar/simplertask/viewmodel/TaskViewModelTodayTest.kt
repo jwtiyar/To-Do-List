@@ -184,7 +184,30 @@ class TaskViewModelTodayTest {
 
         assertTrue(saved)
         coVerify { taskLifecycle.createWithSubtasks(task, subtasks) }
+        assertTrue(events.any { it == UiEvent.TaskCreated(3) })
         assertTrue(events.any { it is UiEvent.ShowToast })
+        job.cancel()
+    }
+
+    @Test
+    fun createTask_emitsTaskCreatedOnSuccessAndNotOnFailure() = runTest {
+        val task = Task(title = "Created", description = "")
+        val events = mutableListOf<UiEvent>()
+        val job = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).launch {
+            viewModel.events.collect { events.add(it) }
+        }
+
+        coEvery { taskLifecycle.create(task) } returns task.copy(id = 9)
+        assertTrue(viewModel.createTask(task))
+        advanceUntilIdle()
+        assertTrue(events.any { it == UiEvent.TaskCreated(9) })
+
+        events.clear()
+        coEvery { taskLifecycle.create(task) } throws IllegalStateException("boom")
+        assertEquals(false, viewModel.createTask(task))
+        advanceUntilIdle()
+        assertTrue(events.none { it is UiEvent.TaskCreated })
+        assertTrue(events.any { it is UiEvent.ShowSnackbar })
         job.cancel()
     }
 

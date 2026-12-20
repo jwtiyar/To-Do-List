@@ -250,6 +250,12 @@ class TaskViewModel @Inject constructor(
         viewModelScope.launch { _events.emit(UiEvent.ShowSnackbar(message, actionLabel, action)) }
     }
 
+    private fun postTaskCreated(taskId: Int) {
+        if (taskId > 0) {
+            viewModelScope.launch { _events.emit(UiEvent.TaskCreated(taskId)) }
+        }
+    }
+
     /**
      * Load tasks based on current filter
      */
@@ -274,6 +280,7 @@ class TaskViewModel @Inject constructor(
             val task = Task(title = title, description = description, priority = priority, dueDateMillis = dueDateMillis, categoryId = categoryId)
             val insertedTask = taskLifecycle.create(task)
 
+            postTaskCreated(insertedTask.id)
             onTaskInserted?.invoke(insertedTask)
             postToast(application.getString(R.string.task_added_toast))
         }
@@ -319,13 +326,15 @@ class TaskViewModel @Inject constructor(
             )
             val insertedTask = taskLifecycle.create(task)
 
+            postTaskCreated(insertedTask.id)
             onTaskInserted?.invoke(insertedTask)
             postToast(application.getString(R.string.recurring_task_added_toast))
         }
     }
 
     suspend fun createTask(task: Task): Boolean = try {
-        taskLifecycle.create(task)
+        val inserted = taskLifecycle.create(task)
+        postTaskCreated(inserted.id)
         val msgRes = if (task.isRecurring()) R.string.recurring_task_added_toast else R.string.task_added_toast
         postToast(application.getString(msgRes))
         true
@@ -344,7 +353,8 @@ class TaskViewModel @Inject constructor(
 
     /** Creates a task together with its checklist and reports success. */
     suspend fun createTaskWithSubtasks(task: Task, subtasks: List<Subtask>): Boolean = try {
-        taskLifecycle.createWithSubtasks(task, subtasks)
+        val inserted = taskLifecycle.createWithSubtasks(task, subtasks)
+        postTaskCreated(inserted.id)
         val msgRes = if (task.isRecurring()) R.string.recurring_task_added_toast else R.string.task_added_toast
         postToast(application.getString(msgRes))
         true

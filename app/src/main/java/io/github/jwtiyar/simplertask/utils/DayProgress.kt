@@ -18,7 +18,8 @@ data class WeekDayState(
     val date: LocalDate,
     val summary: DaySummary = DaySummary(),
     val isToday: Boolean = false,
-    val isSelected: Boolean = false
+    val isSelected: Boolean = false,
+    val showMonth: Boolean = false
 )
 
 /**
@@ -66,12 +67,13 @@ object DayProgress {
         summaries: Map<LocalDate, DaySummary>,
         today: LocalDate,
         selectedDay: LocalDate?
-    ): List<WeekDayState> = weekDays.map { date ->
+    ): List<WeekDayState> = weekDays.mapIndexed { index, date ->
         WeekDayState(
             date = date,
             summary = summaries[date] ?: DaySummary(),
             isToday = date == today,
-            isSelected = date == selectedDay
+            isSelected = date == selectedDay,
+            showMonth = index == 0 || date.dayOfMonth == 1
         )
     }
 

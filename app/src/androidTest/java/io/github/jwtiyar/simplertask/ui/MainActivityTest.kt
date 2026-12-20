@@ -596,6 +596,144 @@ class MainActivityTest {
         onView(ViewMatchers.withText(title)).check(matches(ViewMatchers.isDisplayed()))
     }
 
+    @Test
+    fun addingTaskWhileScrolledDownRevealsNewTaskAtTop() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val suffix = System.nanoTime()
+        runBlocking {
+            repeat(20) { index ->
+                db.taskDao().insertTask(Task(title = "Seed $suffix #$index", description = ""))
+            }
+        }
+        activityRule.scenario.recreate()
+
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(scrollPendingListTo(targetPosition = 18, minItemCount = 19))
+
+        val title = "Top created $suffix"
+        onView(ViewMatchers.withId(R.id.fabAddTask)).perform(click())
+        onView(ViewMatchers.withId(R.id.editTextTitle)).perform(typeText(title), closeSoftKeyboard())
+        onView(ViewMatchers.withId(R.id.btnSaveTask)).perform(click())
+
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(waitForTaskInAdapter(title))
+
+        onView(ViewMatchers.withText(title)).check(matches(ViewMatchers.isDisplayed()))
+    }
+
+    @Test
+    fun nonCreateTopInsertDoesNotYankScrolledListToTop() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TaskDatabase.getDatabase(context)
+        val suffix = System.nanoTime()
+        runBlocking {
+            repeat(15) { index ->
+                db.taskDao().insertTask(Task(title = "Seed $suffix #$index", description = ""))
+            }
+        }
+        activityRule.scenario.recreate()
+
+        var initialCount = 0
+        var firstVisibleBefore = -1
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(object : androidx.test.espresso.ViewAction {
+                override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+                override fun getDescription() = "Wait for seeded tasks and scroll to position 2"
+                override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                    val rv = view as androidx.recyclerview.widget.RecyclerView
+                    val deadline = System.currentTimeMillis() + 5_000L
+                    while ((rv.adapter?.itemCount ?: 0) < 16 && System.currentTimeMillis() < deadline) {
+                        uiController.loopMainThreadForAtLeast(100)
+                    }
+                    val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    lm.scrollToPositionWithOffset(2, 0)
+                    uiController.loopMainThreadUntilIdle()
+                    initialCount = rv.adapter?.itemCount ?: 0
+                    firstVisibleBefore = lm.findFirstVisibleItemPosition()
+                }
+            })
+        assertEquals(16, initialCount)
+        org.junit.Assert.assertTrue("Expected firstVisible >= 2 before insert, was $firstVisibleBefore", firstVisibleBefore >= 2)
+
+        val overdueTitle = "Overdue external $suffix"
+        runBlocking {
+            db.taskDao().insertTask(
+                Task(
+                    title = overdueTitle,
+                    description = "",
+                    dueDateMillis = System.currentTimeMillis() - 3_600_000L
+                )
+            )
+        }
+
+        var overduePresent = false
+        var updatedCount = 0
+        var firstVisibleAfter = -1
+        onView(allOf(ViewMatchers.withId(R.id.recyclerView), ViewMatchers.isDisplayed()))
+            .perform(object : androidx.test.espresso.ViewAction {
+                override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+                override fun getDescription() = "Wait for non-create top insert and verify scroll position stays anchored"
+                override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                    val rv = view as androidx.recyclerview.widget.RecyclerView
+                    val adapter = rv.adapter as io.github.jwtiyar.simplertask.ui.adapters.TaskPagingAdapter
+                    val deadline = System.currentTimeMillis() + 5_000L
+                    while (System.currentTimeMillis() < deadline) {
+                        overduePresent = adapter.snapshot().items.any {
+                            (it as? io.github.jwtiyar.simplertask.ui.adapters.TaskListItem.Entry)?.task?.title == overdueTitle
+                        }
+                        if (overduePresent) break
+                        uiController.loopMainThreadForAtLeast(100)
+                    }
+                    uiController.loopMainThreadForAtLeast(150)
+                    val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                    updatedCount = adapter.itemCount
+                    firstVisibleAfter = lm.findFirstVisibleItemPosition()
+                }
+            })
+        org.junit.Assert.assertTrue("Expected overdue task '$overdueTitle' in adapter snapshot", overduePresent)
+        assertEquals(initialCount + 2, updatedCount)
+        org.junit.Assert.assertTrue(
+            "Expected list not to jump to top after non-create insert, firstVisibleAfter=$firstVisibleAfter",
+            firstVisibleAfter >= 2
+        )
+    }
+
+    private fun waitForTaskInAdapter(title: String): androidx.test.espresso.ViewAction =
+        object : androidx.test.espresso.ViewAction {
+            override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+            override fun getDescription() = "Wait for task '$title' to appear in adapter snapshot"
+            override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                val rv = view as androidx.recyclerview.widget.RecyclerView
+                val adapter = rv.adapter as io.github.jwtiyar.simplertask.ui.adapters.TaskPagingAdapter
+                val deadline = System.currentTimeMillis() + 5_000L
+                while (System.currentTimeMillis() < deadline) {
+                    val found = adapter.snapshot().items.any {
+                        (it as? io.github.jwtiyar.simplertask.ui.adapters.TaskListItem.Entry)?.task?.title == title
+                    }
+                    if (found) break
+                    uiController.loopMainThreadForAtLeast(100)
+                }
+                uiController.loopMainThreadForAtLeast(150)
+            }
+        }
+
+    private fun scrollPendingListTo(targetPosition: Int, minItemCount: Int): androidx.test.espresso.ViewAction =
+        object : androidx.test.espresso.ViewAction {
+            override fun getConstraints() = ViewMatchers.isAssignableFrom(androidx.recyclerview.widget.RecyclerView::class.java)
+            override fun getDescription() = "Scroll pending list to position $targetPosition"
+            override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+                val rv = view as androidx.recyclerview.widget.RecyclerView
+                val deadline = System.currentTimeMillis() + 5_000L
+                while ((rv.adapter?.itemCount ?: 0) < minItemCount && System.currentTimeMillis() < deadline) {
+                    uiController.loopMainThreadForAtLeast(100)
+                }
+                val lm = rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                lm.scrollToPositionWithOffset(targetPosition, 0)
+                uiController.loopMainThreadUntilIdle()
+            }
+        }
+
     private fun tapDateStripDay(date: java.time.LocalDate) {
         val locale = java.util.Locale.getDefault()
         val label = date.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", locale))

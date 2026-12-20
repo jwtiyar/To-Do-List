@@ -218,11 +218,11 @@ class TodayDashboardDelegate @Inject constructor() {
             DayVH(ItemWeekDayBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
         override fun onBindViewHolder(holder: DayVH, position: Int) {
-            holder.bind(getItem(position), position)
+            holder.bind(getItem(position))
         }
 
         inner class DayVH(private val item: ItemWeekDayBinding) : RecyclerView.ViewHolder(item.root) {
-            fun bind(day: WeekDayState, position: Int) {
+            fun bind(day: WeekDayState) {
                 val root = item.root
                 val primary = MaterialColors.getColor(root, com.google.android.material.R.attr.colorPrimary)
                 val onPrimary = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnPrimary)
@@ -240,9 +240,8 @@ class TodayDashboardDelegate @Inject constructor() {
                     com.google.android.material.R.attr.colorOnSurfaceVariant
                 )
 
-                val showMonth = day.date.dayOfMonth == 1 || position == 0
                 item.weekDayMonth.text = day.date.format(monthFormatter)
-                item.weekDayMonth.visibility = if (showMonth) View.VISIBLE else View.INVISIBLE
+                item.weekDayMonth.visibility = if (day.showMonth) View.VISIBLE else View.INVISIBLE
                 item.weekDayMonth.setTextColor(if (day.isSelected) primary else onSurfaceVariant)
 
                 item.weekDayName.text = day.date.format(weekDayFormatter)

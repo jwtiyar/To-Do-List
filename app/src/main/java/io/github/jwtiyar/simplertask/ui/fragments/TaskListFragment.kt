@@ -19,7 +19,6 @@ import androidx.paging.PagingData
 import androidx.paging.insertSeparators
 import androidx.paging.map
 import androidx.recyclerview.widget.ItemTouchHelper
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import dagger.hilt.android.AndroidEntryPoint
@@ -38,6 +37,7 @@ import io.github.jwtiyar.simplertask.viewmodel.TaskViewModel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -61,6 +61,8 @@ class TaskListFragment : Fragment() {
     private var itemTouchHelper: ItemTouchHelper? = null
     private var latestRefreshState: LoadState = LoadState.Loading
     private var adapterDataObserver: RecyclerView.AdapterDataObserver? = null
+    private var pendingScrollToCreatedTaskId: Int? = null
+    private var scrollListener: RecyclerView.OnScrollListener? = null
 
     @Inject
     lateinit var dialogManager: TaskDialogManager
@@ -168,17 +170,13 @@ class TaskListFragment : Fragment() {
         val observer = object : RecyclerView.AdapterDataObserver() {
             override fun onChanged() {
                 syncEmptyVisibility()
+                maybeScrollToCreatedTask()
             }
 
             override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
                 syncEmptyVisibility()
-                if (positionStart == 0 && itemCount > 0) {
-                    val recyclerView = _binding?.recyclerView ?: return
-                    val layoutManager = recyclerView.layoutManager as? LinearLayoutManager ?: return
-                    val firstVisible = layoutManager.findFirstVisibleItemPosition()
-                    if (firstVisible == RecyclerView.NO_POSITION || firstVisible <= itemCount) {
-                        recyclerView.scrollToPosition(0)
-                    }
+                if (positionStart <= 1 && itemCount > 0) {
+                    maybeScrollToCreatedTask()
                 }
             }
 
@@ -188,6 +186,15 @@ class TaskListFragment : Fragment() {
         }
         taskAdapter.registerAdapterDataObserver(observer)
         adapterDataObserver = observer
+        val listener = object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    pendingScrollToCreatedTaskId = null
+                }
+            }
+        }
+        binding.recyclerView.addOnScrollListener(listener)
+        scrollListener = listener
         setupSwipeActions()
     }
 
@@ -388,8 +395,21 @@ class TaskListFragment : Fragment() {
                 }
 
                 launch {
+                    taskViewModel.uiState
+                        .map { it.currentFilter to it.sortBy }
+                        .distinctUntilChanged()
+                        .drop(1)
+                        .collect { pendingScrollToCreatedTaskId = null }
+                }
+
+                launch {
                     taskAdapter.onPagesUpdatedFlow.collect {
                         syncEmptyVisibility()
+                        maybeScrollToCreatedTask()
+                        val targetId = pendingScrollToCreatedTaskId
+                        if (targetId != null && taskAdapter.snapshot().items.any { (it as? TaskListItem.Entry)?.task?.id == targetId }) {
+                            pendingScrollToCreatedTaskId = null
+                        }
                     }
                 }
 
@@ -397,6 +417,17 @@ class TaskListFragment : Fragment() {
                     taskViewModel.events.collect { event ->
                         when (event) {
                             is UiEvent.RefreshList -> taskAdapter.refresh()
+                            is UiEvent.TaskCreated -> {
+                                val effectiveFilter = effectiveFilterFor(taskViewModel.uiState.value.currentFilter)
+                                if (effectiveFilter != TaskViewModel.TaskFilter.COMPLETED &&
+                                    effectiveFilter != TaskViewModel.TaskFilter.ARCHIVED
+                                ) {
+                                    pendingScrollToCreatedTaskId = event.taskId
+                                    if (!maybeScrollToCreatedTask()) {
+                                        _binding?.recyclerView?.scrollToPosition(0)
+                                    }
+                                }
+                            }
                             else -> Unit
                         }
                     }
@@ -460,6 +491,24 @@ class TaskListFragment : Fragment() {
         }
     }
 
+    private fun maybeScrollToCreatedTask(): Boolean {
+        val targetId = pendingScrollToCreatedTaskId ?: return false
+        val recyclerView = _binding?.recyclerView ?: return false
+        val itemCount = taskAdapter.itemCount
+        if (itemCount == 0) return false
+        val first = taskAdapter.peek(0)
+        val second = if (itemCount > 1) taskAdapter.peek(1) else null
+        val createdAtTop =
+            (first as? TaskListItem.Entry)?.task?.id == targetId ||
+                (first is TaskListItem.Header && (second as? TaskListItem.Entry)?.task?.id == targetId)
+        if (createdAtTop) {
+            pendingScrollToCreatedTaskId = null
+            recyclerView.scrollToPosition(0)
+            return true
+        }
+        return false
+    }
+
     private fun syncEmptyVisibility() {
         val currentBinding = _binding ?: return
         val isEmpty = taskAdapter.itemCount == 0 && latestRefreshState is LoadState.NotLoading
@@ -468,6 +517,9 @@ class TaskListFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        scrollListener?.let { _binding?.recyclerView?.removeOnScrollListener(it) }
+        scrollListener = null
+        pendingScrollToCreatedTaskId = null
         adapterDataObserver?.let(taskAdapter::unregisterAdapterDataObserver)
         adapterDataObserver = null
         latestRefreshState = LoadState.Loading
