@@ -83,11 +83,10 @@
 - **Sort, search & swipe gestures** — Sort by due date, priority, or title; search titles and descriptions from the toolbar; swipe right to complete or reopen, swipe left to delete, all backed by Undo.
 - **Home screen widget** — Scrollable widget displaying pending tasks right on your home screen.
 
-### Reminders, Backups & Localization
+### Reminders & Backups
 - **Exact alarms & deep linking** — Schedules reminders via `AlarmManager.setAlarmClock()` with **Complete** and **10-minute Snooze** notification actions; tapping a reminder opens straight to that task's editor.
 - **Flexible repetition** — Repeat tasks daily, weekly, or monthly with custom intervals and optional end dates.
 - **AES-256 encrypted backups** — Export password-protected JSON backups covering tasks, categories, and checklists, and restore in **Add** (duplicate-safe merge) or **Replace** mode.
-- **13 languages** — English, Arabic, Chinese, Dutch, French, German, Italian, Japanese, Korean, Portuguese, Russian, Spanish, and Turkish.
 
 ---
 
